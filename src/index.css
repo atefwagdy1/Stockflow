@@ -1,0 +1,46 @@
+@import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap');
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  
+  --color-brand-50: #f0f4ff;
+  --color-brand-100: #e0e9ff;
+  --color-brand-200: #c1d3ff;
+  --color-brand-300: #92b1ff;
+  --color-brand-400: #5c84ff;
+  --color-brand-500: #3354ff;
+  --color-brand-600: #1a2eff;
+  --color-brand-700: #0011ff;
+  --color-brand-800: #000edb;
+  --color-brand-900: #000cb5;
+  --color-brand-950: #00066b;
+
+  --color-dark-bg: #0a0e1a;
+  --color-dark-card: #121826;
+  --color-dark-border: #1f2937;
+}
+
+body {
+  background-color: var(--color-dark-bg);
+  color: #f9fafb;
+  font-family: var(--font-sans);
+}
+
+@layer components {
+  .glass-card {
+    @apply bg-dark-card border border-dark-border rounded-xl shadow-lg;
+  }
+  
+  .btn-primary {
+    @apply bg-brand-600 hover:bg-brand-700 text-white font-medium px-4 py-2 rounded-lg transition-all active:scale-95 disabled:opacity-50;
+  }
+  
+  .btn-secondary {
+    @apply bg-dark-border hover:bg-gray-700 text-gray-200 font-medium px-4 py-2 rounded-lg transition-all active:scale-95;
+  }
+
+  .input-field {
+    @apply bg-dark-bg border border-dark-border rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500 transition-all;
+  }
+}
