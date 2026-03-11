@@ -23,12 +23,23 @@ export default function Dashboard() {
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
+    if (!supabase) return;
+
     fetchUser();
     fetchProducts();
 
-    // Subscribe to real-time updates
-    const channel = supabase
-      .channel('schema-db-changes')
+    // Subscribe to real-time updates for products and stock levels
+    const productsChannel = supabase
+      .channel('products-changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'products' },
+        () => fetchProducts()
+      )
+      .subscribe();
+
+    const stockChannel = supabase
+      .channel('stock-changes')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'stock_levels' },
@@ -37,16 +48,19 @@ export default function Dashboard() {
       .subscribe();
 
     return () => {
-      supabase.removeChannel(channel);
+      supabase.removeChannel(productsChannel);
+      supabase.removeChannel(stockChannel);
     };
   }, []);
 
   const fetchUser = async () => {
+    if (!supabase) return;
     const { data: { user } } = await supabase.auth.getUser();
     setUser(user);
   };
 
   const fetchProducts = async () => {
+    if (!supabase) return;
     setLoading(true);
     const { data, error } = await supabase
       .from('products')
@@ -58,17 +72,27 @@ export default function Dashboard() {
     if (error) {
       console.error('Error fetching products:', error);
     } else {
-      setProducts(data || []);
+      // Handle the case where stock_levels might be returned as an array
+      const mappedProducts = (data || []).map((p: any) => ({
+        ...p,
+        stock_levels: Array.isArray(p.stock_levels) ? p.stock_levels[0] : p.stock_levels
+      }));
+      setProducts(mappedProducts);
     }
     setLoading(false);
   };
 
   const updateStock = async (productId: string, currentQty: number, delta: number) => {
+    if (!supabase) return;
     const newQty = Math.max(0, currentQty + delta);
+    
+    // Use upsert to handle cases where the stock_levels record might not exist yet
     const { error } = await supabase
       .from('stock_levels')
-      .update({ warehouse_qty: newQty })
-      .eq('product_id', productId);
+      .upsert({ 
+        product_id: productId, 
+        warehouse_qty: newQty 
+      }, { onConflict: 'product_id' });
 
     if (error) {
       console.error('Error updating stock:', error);
@@ -76,6 +100,7 @@ export default function Dashboard() {
   };
 
   const handleLogout = async () => {
+    if (!supabase) return;
     await supabase.auth.signOut();
   };
 
