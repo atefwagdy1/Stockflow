@@ -12,12 +12,14 @@ export default function Suppliers({ user }: SuppliersProps) {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [searchField, setSearchField] = useState<'all' | 'name' | 'contact_person'>('all');
+  const [searchField, setSearchField] = useState<'all' | 'name' | 'contact_person' | 'email' | 'phone'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [visibleColumns, setVisibleColumns] = useState({
     name: true,
     contact_person: true,
     phone: true,
     email: true,
+    status: true,
     created_at: true
   });
   const [showColumnSettings, setShowColumnSettings] = useState(false);
@@ -31,6 +33,7 @@ export default function Suppliers({ user }: SuppliersProps) {
   const [contactPerson, setContactPerson] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [active, setActive] = useState(true);
 
   useEffect(() => {
     fetchSuppliers();
@@ -63,6 +66,7 @@ export default function Suppliers({ user }: SuppliersProps) {
         contact_person: contactPerson,
         phone,
         email,
+        active,
         company_id: user.user_metadata.company_id
       };
 
@@ -111,12 +115,14 @@ export default function Suppliers({ user }: SuppliersProps) {
       setContactPerson(supplier.contact_person || '');
       setPhone(supplier.phone || '');
       setEmail(supplier.email || '');
+      setActive(supplier.active);
     } else {
       setEditingSupplier(null);
       setName('');
       setContactPerson('');
       setPhone('');
       setEmail('');
+      setActive(true);
     }
     setShowModal(true);
   };
@@ -127,6 +133,10 @@ export default function Suppliers({ user }: SuppliersProps) {
   };
 
   const filteredSuppliers = suppliers.filter(s => {
+    // Status filter
+    if (statusFilter === 'active' && !s.active) return false;
+    if (statusFilter === 'inactive' && s.active) return false;
+
     const term = searchTerm.toLowerCase();
     if (searchField === 'name') {
       return s.name.toLowerCase().includes(term);
@@ -134,10 +144,17 @@ export default function Suppliers({ user }: SuppliersProps) {
     if (searchField === 'contact_person') {
       return s.contact_person?.toLowerCase().includes(term);
     }
+    if (searchField === 'email') {
+      return s.email?.toLowerCase().includes(term);
+    }
+    if (searchField === 'phone') {
+      return s.phone?.includes(searchTerm);
+    }
     return (
       s.name.toLowerCase().includes(term) ||
       (s.contact_person && s.contact_person.toLowerCase().includes(term)) ||
-      (s.phone && s.phone.includes(searchTerm))
+      (s.phone && s.phone.includes(searchTerm)) ||
+      (s.email && s.email.toLowerCase().includes(term))
     );
   });
 
@@ -171,6 +188,8 @@ export default function Suppliers({ user }: SuppliersProps) {
               placeholder={
                 searchField === 'name' ? "بحث بالاسم..." :
                 searchField === 'contact_person' ? "بحث بالشخص المسؤول..." :
+                searchField === 'email' ? "بحث بالبريد الإلكتروني..." :
+                searchField === 'phone' ? "بحث برقم الهاتف..." :
                 "بحث عن مورد..."
               }
               className="w-full bg-dark-bg border border-dark-border rounded-xl pr-10 pl-4 py-3 focus:outline-none focus:ring-2 focus:ring-brand-500"
@@ -188,6 +207,18 @@ export default function Suppliers({ user }: SuppliersProps) {
               <option value="all">بحث في الكل</option>
               <option value="name">بحث بالاسم</option>
               <option value="contact_person">بحث بالشخص المسؤول</option>
+              <option value="email">بحث بالبريد الإلكتروني</option>
+              <option value="phone">بحث برقم الهاتف</option>
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as any)}
+              className="bg-dark-bg border border-dark-border rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+            >
+              <option value="all">كل الحالات</option>
+              <option value="active">نشط</option>
+              <option value="inactive">غير نشط</option>
             </select>
 
             <div className="relative">
@@ -216,6 +247,7 @@ export default function Suppliers({ user }: SuppliersProps) {
                            key === 'contact_person' ? 'الشخص المسؤول' :
                            key === 'phone' ? 'رقم الهاتف' :
                            key === 'email' ? 'البريد الإلكتروني' :
+                           key === 'status' ? 'الحالة' :
                            'تاريخ الإضافة'}
                         </span>
                       </label>
@@ -235,6 +267,7 @@ export default function Suppliers({ user }: SuppliersProps) {
                 {visibleColumns.contact_person && <th className="pb-3 font-medium">الشخص المسؤول</th>}
                 {visibleColumns.phone && <th className="pb-3 font-medium">رقم الهاتف</th>}
                 {visibleColumns.email && <th className="pb-3 font-medium">البريد الإلكتروني</th>}
+                {visibleColumns.status && <th className="pb-3 font-medium">الحالة</th>}
                 {visibleColumns.created_at && <th className="pb-3 font-medium">تاريخ الإضافة</th>}
                 <th className="pb-3 font-medium">الإجراءات</th>
               </tr>
@@ -246,6 +279,16 @@ export default function Suppliers({ user }: SuppliersProps) {
                   {visibleColumns.contact_person && <td className="py-4 text-gray-300">{supplier.contact_person || '-'}</td>}
                   {visibleColumns.phone && <td className="py-4 text-gray-300" dir="ltr" style={{ textAlign: 'right' }}>{supplier.phone || '-'}</td>}
                   {visibleColumns.email && <td className="py-4 text-gray-300">{supplier.email || '-'}</td>}
+                  {visibleColumns.status && (
+                    <td className="py-4">
+                      <span className={cn(
+                        "px-2 py-1 rounded-full text-[10px] font-bold",
+                        supplier.active ? "bg-emerald-500/10 text-emerald-500" : "bg-gray-500/10 text-gray-500"
+                      )}>
+                        {supplier.active ? 'نشط' : 'غير نشط'}
+                      </span>
+                    </td>
+                  )}
                   {visibleColumns.created_at && (
                     <td className="py-4 text-gray-400 text-sm">
                       <div className="flex items-center gap-1.5 justify-end">
@@ -365,6 +408,16 @@ export default function Suppliers({ user }: SuppliersProps) {
                   onChange={(e) => setEmail(e.target.value)}
                   dir="ltr"
                 />
+              </div>
+              <div className="flex items-center gap-2">
+                <input 
+                  type="checkbox" 
+                  id="supplier-active"
+                  className="rounded border-white/10 bg-dark-bg text-brand-500 focus:ring-brand-500"
+                  checked={active}
+                  onChange={(e) => setActive(e.target.checked)}
+                />
+                <label htmlFor="supplier-active" className="text-sm font-medium text-gray-400">مورد نشط</label>
               </div>
               <div className="pt-4">
                 <button 

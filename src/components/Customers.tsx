@@ -20,6 +20,7 @@ export default function Customers({ user }: CustomersProps) {
   // Form state
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
 
   useEffect(() => {
     fetchCustomers();
@@ -50,6 +51,7 @@ export default function Customers({ user }: CustomersProps) {
       const customerData = {
         name,
         phone,
+        email,
         company_id: user.user_metadata.company_id
       };
 
@@ -96,10 +98,12 @@ export default function Customers({ user }: CustomersProps) {
       setEditingCustomer(customer);
       setName(customer.name);
       setPhone(customer.phone || '');
+      setEmail(customer.email || '');
     } else {
       setEditingCustomer(null);
       setName('');
       setPhone('');
+      setEmail('');
     }
     setShowModal(true);
   };
@@ -111,7 +115,8 @@ export default function Customers({ user }: CustomersProps) {
 
   const filteredCustomers = customers.filter(c => 
     c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (c.phone && c.phone.includes(searchTerm))
+    (c.phone && c.phone.includes(searchTerm)) ||
+    (c.email && c.email.toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
   if (loading) {
@@ -153,6 +158,7 @@ export default function Customers({ user }: CustomersProps) {
               <tr className="border-b border-dark-border text-gray-400">
                 <th className="pb-3 font-medium">اسم العميل</th>
                 <th className="pb-3 font-medium">رقم الهاتف</th>
+                <th className="pb-3 font-medium">البريد الإلكتروني</th>
                 <th className="pb-3 font-medium">إجمالي المديونية</th>
                 <th className="pb-3 font-medium">تاريخ الإضافة</th>
                 <th className="pb-3 font-medium">الإجراءات</th>
@@ -163,6 +169,7 @@ export default function Customers({ user }: CustomersProps) {
                 <tr key={customer.id} className="hover:bg-white/5 transition-colors">
                   <td className="py-4 font-medium">{customer.name}</td>
                   <td className="py-4 text-gray-300" dir="ltr" style={{ textAlign: 'right' }}>{customer.phone || '-'}</td>
+                  <td className="py-4 text-gray-300">{customer.email || '-'}</td>
                   <td className="py-4 font-bold text-red-400">{customer.total_debt.toLocaleString()} ج.م</td>
                   <td className="py-4 text-gray-300">{new Date(customer.created_at).toLocaleDateString('ar-EG')}</td>
                   <td className="py-4">
@@ -255,6 +262,16 @@ export default function Customers({ user }: CustomersProps) {
                   className="w-full bg-dark-bg border border-dark-border rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-400 mb-1">البريد الإلكتروني (اختياري)</label>
+                <input 
+                  type="email" 
+                  className="w-full bg-dark-bg border border-dark-border rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   dir="ltr"
                 />
               </div>

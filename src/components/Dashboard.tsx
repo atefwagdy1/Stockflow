@@ -22,7 +22,9 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Edit2
+  Edit2,
+  Bell,
+  Settings2
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import jsPDF from 'jspdf';
@@ -198,6 +200,45 @@ export default function Dashboard({ session }: { session?: any }) {
       console.error('Error fetching shifts:', error);
     }
   };
+
+  const [reportColumns, setReportColumns] = useState({
+    start_car_qty: true,
+    total_sales_amount: true,
+    expected_end_qty: true,
+    end_car_qty: true,
+    difference: true
+  });
+  const [notifications, setNotifications] = useState<{id: string, message: string, time: Date, read: boolean}[]>([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+
+  useEffect(() => {
+    const channel = supabase
+      .channel('partial-sales')
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'sales',
+          filter: 'status=eq.partial'
+        },
+        (payload) => {
+          const newSale = payload.new as any;
+          const notification = {
+            id: crypto.randomUUID(),
+            message: `بيع جديد آجل: ${newSale.customer_name} - ${newSale.remaining_amount} ج.م`,
+            time: new Date(),
+            read: false
+          };
+          setNotifications(prev => [notification, ...prev]);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const fetchSellers = async () => {
     try {
@@ -500,16 +541,17 @@ export default function Dashboard({ session }: { session?: any }) {
     const actualEndQty = shift.end_car_qty || 0;
     const difference = actualEndQty - expectedEndQty;
 
+    const body = [];
+    if (reportColumns.start_car_qty) body.push(['Initial Car Stock', `${shift.start_car_qty} units`]);
+    if (reportColumns.total_sales_amount) body.push(['Total Sales Amount', `${shift.total_sales_amount.toLocaleString()} EGP`]);
+    if (reportColumns.expected_end_qty) body.push(['Expected End Stock', `${expectedEndQty.toFixed(0)} units`]);
+    if (reportColumns.end_car_qty) body.push(['Actual End Stock', `${actualEndQty} units`]);
+    if (reportColumns.difference) body.push(['Difference (Loss/Gain)', `${difference.toFixed(0)} units`]);
+
     autoTable(doc, {
       startY: 85,
       head: [['Metric', 'Value']],
-      body: [
-        ['Initial Car Stock', `${shift.start_car_qty} units`],
-        ['Total Sales Amount', `${shift.total_sales_amount.toLocaleString()} EGP`],
-        ['Expected End Stock', `${expectedEndQty.toFixed(0)} units`],
-        ['Actual End Stock', `${actualEndQty} units`],
-        ['Difference (Loss/Gain)', `${difference.toFixed(0)} units`],
-      ],
+      body: body,
       theme: 'striped',
       headStyles: { fillColor: [79, 70, 229], textColor: [255, 255, 255] },
       styles: { fontSize: 11, cellPadding: 5 },
@@ -691,7 +733,47 @@ export default function Dashboard({ session }: { session?: any }) {
                   <p className="text-gray-400">إليك ملخص حالة المخزن اليوم.</p>
                 </div>
               </div>
-              <div className="flex gap-3 w-full sm:w-auto">
+            <div className="flex items-center gap-3 w-full sm:w-auto">
+                <div className="relative">
+                  <button 
+                    onClick={() => setShowNotifications(!showNotifications)}
+                    className="p-2.5 bg-white/5 border border-white/10 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-all relative"
+                  >
+                    <Bell className="w-5 h-5" />
+                    {notifications.filter(n => !n.read).length > 0 && (
+                      <span className="absolute top-2 right-2 w-2 h-2 bg-rose-500 rounded-full border-2 border-dark-bg"></span>
+                    )}
+                  </button>
+
+                  {showNotifications && (
+                    <div className="absolute left-0 top-full mt-2 w-80 glass-card p-4 z-[100] shadow-2xl border border-white/10 animate-in fade-in slide-in-from-top-2">
+                      <div className="flex justify-between items-center mb-4">
+                        <h4 className="font-bold">التنبيهات</h4>
+                        <button 
+                          onClick={() => setNotifications(prev => prev.map(n => ({ ...n, read: true })))}
+                          className="text-[10px] text-brand-500 hover:underline"
+                        >
+                          تحديد الكل كمقروء
+                        </button>
+                      </div>
+                      <div className="space-y-3 max-h-64 overflow-y-auto pr-2">
+                        {notifications.length === 0 ? (
+                          <p className="text-center text-gray-500 text-sm py-4">لا توجد تنبيهات جديدة</p>
+                        ) : (
+                          notifications.map(n => (
+                            <div key={n.id} className={cn(
+                              "p-3 rounded-lg border transition-all",
+                              n.read ? "bg-white/5 border-white/5" : "bg-brand-500/5 border-brand-500/20"
+                            )}>
+                              <p className="text-sm text-gray-200 mb-1">{n.message}</p>
+                              <p className="text-[10px] text-gray-500">{n.time.toLocaleTimeString('ar-EG')}</p>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <button 
                   onClick={() => setShowPOS(true)}
                   className="px-4 py-2 bg-brand-500/10 text-brand-500 border border-brand-500/20 rounded-xl flex items-center gap-2 hover:bg-brand-500/20 transition-all"
@@ -714,8 +796,40 @@ export default function Dashboard({ session }: { session?: any }) {
             {activeTab === 'reconciliation' ? (
               <div className="space-y-6">
                 <div className="flex justify-between items-center">
-                  <h3 className="text-xl font-bold">تقفيل الوردية</h3>
-                  <p className="text-sm text-gray-500">متابعة جرد العربية ومطابقة المبيعات.</p>
+                  <div>
+                    <h3 className="text-xl font-bold">تقفيل الوردية</h3>
+                    <p className="text-sm text-gray-500">متابعة جرد العربية ومطابقة المبيعات.</p>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <div className="relative group">
+                      <button className="p-2 bg-white/5 border border-white/10 rounded-lg text-gray-400 hover:text-white transition-all flex items-center gap-2 text-xs">
+                        <Settings2 className="w-4 h-4" />
+                        تخصيص تقرير PDF
+                      </button>
+                      <div className="absolute left-0 top-full mt-2 w-64 glass-card p-4 z-20 hidden group-hover:block shadow-2xl border border-white/10">
+                        <h4 className="text-xs font-bold text-gray-500 uppercase mb-3">أعمدة التقرير</h4>
+                        <div className="space-y-2">
+                          {Object.entries(reportColumns).map(([key, value]) => (
+                            <label key={key} className="flex items-center gap-2 cursor-pointer">
+                              <input 
+                                type="checkbox" 
+                                checked={value}
+                                onChange={() => setReportColumns(prev => ({ ...prev, [key]: !value }))}
+                                className="rounded border-white/10 bg-dark-bg text-brand-500 focus:ring-brand-500"
+                              />
+                              <span className="text-sm text-gray-300">
+                                {key === 'start_car_qty' ? 'تحميل العربية' :
+                                 key === 'total_sales_amount' ? 'إجمالي المبيعات' :
+                                 key === 'expected_end_qty' ? 'المخزن المتوقع' :
+                                 key === 'end_car_qty' ? 'الجرد الفعلي' :
+                                 'العجز/الزيادة'}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-6">

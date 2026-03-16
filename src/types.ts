@@ -50,6 +50,7 @@ export interface Supplier {
   contact_person?: string;
   phone?: string;
   email?: string;
+  active: boolean;
   created_at: string;
 }
 
@@ -58,6 +59,7 @@ export interface Customer {
   company_id: string;
   name: string;
   phone?: string;
+  email?: string;
   total_debt: number;
   created_at: string;
 }

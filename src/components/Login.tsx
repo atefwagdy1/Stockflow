@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
-import { LogIn, Loader2, Sparkles, ArrowRight } from 'lucide-react';
+import { LogIn, Loader2, Sparkles, ArrowRight, QrCode } from 'lucide-react';
 import { cn } from '../lib/utils';
 import Logo from './Logo';
 
@@ -12,6 +12,8 @@ export default function Login({ onLogin, onBack }: { onLogin: (session: any) => 
   const [magicLoading, setMagicLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  const [showQrLogin, setShowQrLogin] = useState(false);
 
   useEffect(() => {
     const checkMagicToken = async () => {
@@ -162,17 +164,23 @@ export default function Login({ onLogin, onBack }: { onLogin: (session: any) => 
           <div className="flex bg-dark-bg p-1 rounded-lg mb-6">
             <button
               type="button"
-              onClick={() => setIsSignUp(false)}
+              onClick={() => {
+                setIsSignUp(false);
+                setShowQrLogin(false);
+              }}
               className={cn(
                 "flex-1 py-2 text-sm font-medium rounded-md transition-all",
-                !isSignUp ? "bg-brand-600 text-white shadow-md" : "text-gray-400 hover:text-gray-200"
+                (!isSignUp && !showQrLogin) ? "bg-brand-600 text-white shadow-md" : "text-gray-400 hover:text-gray-200"
               )}
             >
               تسجيل الدخول
             </button>
             <button
               type="button"
-              onClick={() => setIsSignUp(true)}
+              onClick={() => {
+                setIsSignUp(true);
+                setShowQrLogin(false);
+              }}
               className={cn(
                 "flex-1 py-2 text-sm font-medium rounded-md transition-all",
                 isSignUp ? "bg-brand-600 text-white shadow-md" : "text-gray-400 hover:text-gray-200"
@@ -180,31 +188,61 @@ export default function Login({ onLogin, onBack }: { onLogin: (session: any) => 
             >
               إنشاء حساب
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowQrLogin(true);
+                setIsSignUp(false);
+              }}
+              className={cn(
+                "flex-1 py-2 text-sm font-medium rounded-md transition-all",
+                showQrLogin ? "bg-brand-600 text-white shadow-md" : "text-gray-400 hover:text-gray-200"
+              )}
+            >
+              كود QR
+            </button>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">البريد الإلكتروني</label>
-            <input
-              type="email"
-              required
-              className="w-full input-field text-right"
-              placeholder="admin@stockflow.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
+          {showQrLogin ? (
+            <div className="space-y-6 text-center py-4">
+              <div className="w-20 h-20 bg-brand-500/10 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-brand-500/20">
+                <QrCode className="w-10 h-10 text-brand-500" />
+              </div>
+              <h3 className="text-xl font-bold text-white">الدخول عبر كود QR</h3>
+              <p className="text-gray-400 text-sm leading-relaxed">
+                قم بمسح كود QR الخاص بك الذي تم إنشاؤه من قبل المدير للدخول مباشرة إلى حسابك دون الحاجة لكلمة مرور.
+              </p>
+              <div className="p-4 bg-white/5 rounded-xl border border-white/10 text-xs text-gray-500 italic">
+                * تأكد من أن الكود ما زال ساري المفعول (صالح لمدة 24 ساعة من وقت الإنشاء).
+              </div>
+            </div>
+          ) : (
+            <>
+              <div>
+                <label className="block text-sm font-medium text-gray-300 mb-2">البريد الإلكتروني</label>
+                <input
+                  type="email"
+                  required
+                  className="w-full input-field text-right"
+                  placeholder="admin@stockflow.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">كلمة المرور</label>
-            <input
-              type="password"
-              required
-              className="w-full input-field text-right"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-300 mb-2">كلمة المرور</label>
+                <input
+                  type="password"
+                  required
+                  className="w-full input-field text-right"
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+            </>
+          )}
 
           {error && (
             <div className="bg-red-500/10 border border-red-500/50 text-red-500 p-3 rounded-lg text-sm text-right">
@@ -218,20 +256,22 @@ export default function Login({ onLogin, onBack }: { onLogin: (session: any) => 
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full btn-primary flex items-center justify-center gap-2 py-4 text-lg"
-          >
-            {loading ? (
-              <Loader2 className="w-5 h-5 animate-spin" />
-            ) : (
-              <>
-                <LogIn className="w-5 h-5" />
-                {isSignUp ? 'إنشاء حساب' : 'دخول'}
-              </>
-            )}
-          </button>
+          {!showQrLogin && (
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full btn-primary flex items-center justify-center gap-2 py-4 text-lg"
+            >
+              {loading ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <>
+                  <LogIn className="w-5 h-5" />
+                  {isSignUp ? 'إنشاء حساب' : 'دخول'}
+                </>
+              )}
+            </button>
+          )}
         </form>
       </div>
     </div>

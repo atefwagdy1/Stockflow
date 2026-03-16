@@ -15,7 +15,8 @@ import {
   User as UserIcon,
   Package,
   CloudOff,
-  LogOut
+  LogOut,
+  AlertTriangle
 } from 'lucide-react';
 import { Product, Shift, Sale } from '../types';
 import { cn } from '../lib/utils';
@@ -52,6 +53,13 @@ export default function POS({ user, onClose }: POSProps) {
   const [offlineQueueCount, setOfflineQueueCount] = useState(0);
 
   const [isPartialPayment, setIsPartialPayment] = useState(false);
+  const [inventoryFilter, setInventoryFilter] = useState<'all' | 'low_car'>('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+
+  const categories = React.useMemo(() => {
+    const cats = new Set(products.map(p => p.category));
+    return Array.from(cats);
+  }, [products]);
 
   useEffect(() => {
     fetchProducts();
@@ -514,11 +522,16 @@ export default function POS({ user, onClose }: POSProps) {
     doc.save(`Invoice_${Date.now()}.pdf`);
   };
 
-  const filteredProducts = products.filter(p => 
-    p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    p.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (p.barcode && p.barcode.includes(searchTerm))
-  );
+  const filteredProducts = products.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                         p.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                         (p.barcode && p.barcode.includes(searchTerm));
+    
+    const matchesCategory = categoryFilter === 'all' || p.category === categoryFilter;
+    const matchesInventory = inventoryFilter === 'all' || (p.car_qty || 0) <= (p.car_min || 3);
+    
+    return matchesSearch && matchesCategory && matchesInventory;
+  });
 
   if (showShiftModal) {
     return (
@@ -608,6 +621,38 @@ export default function POS({ user, onClose }: POSProps) {
               autoFocus
             />
           </div>
+          <div className="flex items-center gap-2">
+            <select 
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+            >
+              <option value="all">كل التصنيفات</option>
+              {categories.map(cat => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+            <div className="flex bg-white/5 rounded-xl p-1 border border-white/10">
+              <button
+                onClick={() => setInventoryFilter('all')}
+                className={cn(
+                  "px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
+                  inventoryFilter === 'all' ? "bg-brand-500 text-white shadow-md" : "text-gray-400 hover:text-white"
+                )}
+              >
+                الكل
+              </button>
+              <button
+                onClick={() => setInventoryFilter('low_car')}
+                className={cn(
+                  "px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
+                  inventoryFilter === 'low_car' ? "bg-amber-500 text-white shadow-md" : "text-gray-400 hover:text-white"
+                )}
+              >
+                نواقص
+              </button>
+            </div>
+          </div>
           <div className="flex bg-white/5 rounded-xl p-1 border border-white/10">
             <button
               onClick={() => setIsWholesale(false)}
@@ -636,37 +681,53 @@ export default function POS({ user, onClose }: POSProps) {
               <Loader2 className="w-10 h-10 animate-spin text-brand-500 mb-4" />
               <p className="text-gray-500">جاري تحميل الأصناف...</p>
             </div>
-          ) : filteredProducts.map(product => (
-            <button 
-              key={product.id}
-              onClick={() => addToCart(product)}
-              className="glass-card p-4 text-right hover:border-brand-500/50 transition-all active:scale-95 group min-h-[140px]"
-            >
-              <div className="aspect-square bg-white/5 rounded-lg mb-3 flex items-center justify-center text-gray-600 group-hover:text-brand-500 transition-colors">
-                <Package className="w-8 h-8" />
-              </div>
-              <p className="font-bold truncate">{product.name}</p>
-              <p className="text-xs text-gray-500 mb-2">{product.category}</p>
-              <div className="flex justify-between items-end">
-                <p className={cn("font-bold", isWholesale ? "text-purple-500" : "text-brand-500")}>
-                  {isWholesale && product.wholesale_price != null ? product.wholesale_price : product.sell_price} ج.م
-                </p>
-                <div className="flex flex-col items-end gap-1">
-                  <p className={cn(
-                    "text-[10px] font-medium",
-                    (product.car_qty || 0) <= (product.car_min || 3) ? "text-amber-500" : "text-gray-500"
-                  )}>
-                    المتاح: {product.car_qty || 0}
-                  </p>
-                  {(product.car_qty || 0) <= (product.car_min || 3) && (
-                    <span className="text-[9px] bg-amber-500/10 text-amber-500 px-1.5 py-0.5 rounded-full font-bold">
-                      تحتاج تعبئة
-                    </span>
-                  )}
+          ) : filteredProducts.map(product => {
+            const isLowStock = (product.car_qty || 0) <= (product.car_min || 3);
+            return (
+              <button 
+                key={product.id}
+                onClick={() => addToCart(product)}
+                className={cn(
+                  "glass-card p-4 text-right transition-all active:scale-95 group min-h-[140px] relative overflow-hidden",
+                  isLowStock 
+                    ? "border-amber-500/40 bg-amber-500/[0.03] shadow-[0_0_15px_rgba(245,158,11,0.1)] animate-pulse-subtle" 
+                    : "hover:border-brand-500/50"
+                )}
+              >
+                {isLowStock && (
+                  <div className="absolute top-0 right-0 w-16 h-16 overflow-hidden pointer-events-none">
+                    <div className="absolute top-2 -right-6 w-24 py-0.5 bg-amber-500 text-black text-[8px] font-black uppercase tracking-tighter rotate-45 text-center shadow-lg">
+                      Low Stock
+                    </div>
+                  </div>
+                )}
+                <div className={cn(
+                  "aspect-square rounded-lg mb-3 flex items-center justify-center transition-colors",
+                  isLowStock ? "bg-amber-500/10 text-amber-500" : "bg-white/5 text-gray-600 group-hover:text-brand-500"
+                )}>
+                  <Package className="w-8 h-8" />
                 </div>
-              </div>
-            </button>
-          ))}
+                <p className="font-bold truncate">{product.name}</p>
+                <p className="text-xs text-gray-500 mb-2">{product.category}</p>
+                <div className="flex justify-between items-end">
+                  <p className={cn("font-bold", isWholesale ? "text-purple-500" : "text-brand-500")}>
+                    {isWholesale && product.wholesale_price != null ? product.wholesale_price : product.sell_price} ج.م
+                  </p>
+                  <div className="flex flex-col items-end gap-1">
+                    <div className={cn(
+                      "flex items-center gap-1.5 px-2 py-1 rounded-lg transition-all",
+                      isLowStock 
+                        ? "bg-amber-500/20 text-amber-500 border border-amber-500/30" 
+                        : "text-gray-500"
+                    )}>
+                      <span className="text-[10px] font-bold">المتاح: {product.car_qty || 0}</span>
+                      {isLowStock && <AlertTriangle className="w-3 h-3 animate-pulse" />}
+                    </div>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -921,8 +982,13 @@ export default function POS({ user, onClose }: POSProps) {
                 <span className="text-sm font-medium text-gray-300">دفع جزئي (آجل)</span>
                 <button 
                   onClick={() => {
-                    setIsPartialPayment(!isPartialPayment);
-                    if (!isPartialPayment) setPaidAmount('');
+                    const nextState = !isPartialPayment;
+                    setIsPartialPayment(nextState);
+                    if (nextState) {
+                      setPaidAmount(totalAmount.toString());
+                    } else {
+                      setPaidAmount('');
+                    }
                   }}
                   className={cn(
                     "w-12 h-6 rounded-full transition-all relative",
