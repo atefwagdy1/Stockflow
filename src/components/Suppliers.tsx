@@ -14,12 +14,15 @@ export default function Suppliers({ user }: SuppliersProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [searchField, setSearchField] = useState<'all' | 'name' | 'contact_person' | 'email' | 'phone'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [debtFilter, setDebtFilter] = useState<'all' | 'paid' | 'partial' | 'credit'>('all');
   const [visibleColumns, setVisibleColumns] = useState({
     name: true,
     contact_person: true,
     phone: true,
     email: true,
+    total_debt: true,
     status: true,
+    active: true,
     created_at: true
   });
   const [showColumnSettings, setShowColumnSettings] = useState(false);
@@ -33,6 +36,8 @@ export default function Suppliers({ user }: SuppliersProps) {
   const [contactPerson, setContactPerson] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [totalDebt, setTotalDebt] = useState('0');
+  const [status, setStatus] = useState<'paid' | 'partial' | 'credit'>('paid');
   const [active, setActive] = useState(true);
 
   useEffect(() => {
@@ -66,6 +71,8 @@ export default function Suppliers({ user }: SuppliersProps) {
         contact_person: contactPerson,
         phone,
         email,
+        total_debt: parseFloat(totalDebt) || 0,
+        status,
         active,
         company_id: user.user_metadata.company_id
       };
@@ -115,6 +122,8 @@ export default function Suppliers({ user }: SuppliersProps) {
       setContactPerson(supplier.contact_person || '');
       setPhone(supplier.phone || '');
       setEmail(supplier.email || '');
+      setTotalDebt(supplier.total_debt?.toString() || '0');
+      setStatus(supplier.status || 'paid');
       setActive(supplier.active);
     } else {
       setEditingSupplier(null);
@@ -122,6 +131,8 @@ export default function Suppliers({ user }: SuppliersProps) {
       setContactPerson('');
       setPhone('');
       setEmail('');
+      setTotalDebt('0');
+      setStatus('paid');
       setActive(true);
     }
     setShowModal(true);
@@ -136,6 +147,9 @@ export default function Suppliers({ user }: SuppliersProps) {
     // Status filter
     if (statusFilter === 'active' && !s.active) return false;
     if (statusFilter === 'inactive' && s.active) return false;
+
+    // Debt filter
+    if (debtFilter !== 'all' && s.status !== debtFilter) return false;
 
     const term = searchTerm.toLowerCase();
     if (searchField === 'name') {
@@ -221,6 +235,17 @@ export default function Suppliers({ user }: SuppliersProps) {
               <option value="inactive">غير نشط</option>
             </select>
 
+            <select
+              value={debtFilter}
+              onChange={(e) => setDebtFilter(e.target.value as any)}
+              className="bg-dark-bg border border-dark-border rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+            >
+              <option value="all">كل الموردين</option>
+              <option value="paid">خالص</option>
+              <option value="partial">جزئي</option>
+              <option value="credit">آجل</option>
+            </select>
+
             <div className="relative">
               <button
                 onClick={() => setShowColumnSettings(!showColumnSettings)}
@@ -247,6 +272,7 @@ export default function Suppliers({ user }: SuppliersProps) {
                            key === 'contact_person' ? 'الشخص المسؤول' :
                            key === 'phone' ? 'رقم الهاتف' :
                            key === 'email' ? 'البريد الإلكتروني' :
+                           key === 'total_debt' ? 'المديونية' :
                            key === 'status' ? 'الحالة' :
                            'تاريخ الإضافة'}
                         </span>
@@ -267,6 +293,7 @@ export default function Suppliers({ user }: SuppliersProps) {
                 {visibleColumns.contact_person && <th className="pb-3 font-medium">الشخص المسؤول</th>}
                 {visibleColumns.phone && <th className="pb-3 font-medium">رقم الهاتف</th>}
                 {visibleColumns.email && <th className="pb-3 font-medium">البريد الإلكتروني</th>}
+                {visibleColumns.total_debt && <th className="pb-3 font-medium">المديونية</th>}
                 {visibleColumns.status && <th className="pb-3 font-medium">الحالة</th>}
                 {visibleColumns.created_at && <th className="pb-3 font-medium">تاريخ الإضافة</th>}
                 <th className="pb-3 font-medium">الإجراءات</th>
@@ -279,13 +306,26 @@ export default function Suppliers({ user }: SuppliersProps) {
                   {visibleColumns.contact_person && <td className="py-4 text-gray-300">{supplier.contact_person || '-'}</td>}
                   {visibleColumns.phone && <td className="py-4 text-gray-300" dir="ltr" style={{ textAlign: 'right' }}>{supplier.phone || '-'}</td>}
                   {visibleColumns.email && <td className="py-4 text-gray-300">{supplier.email || '-'}</td>}
+                  {visibleColumns.total_debt && (
+                    <td className="py-4">
+                      <span className={cn(
+                        "font-bold",
+                        (supplier.total_debt || 0) > 0 ? "text-rose-500" : "text-emerald-500"
+                      )}>
+                        {(supplier.total_debt || 0).toLocaleString()} ج.م
+                      </span>
+                    </td>
+                  )}
                   {visibleColumns.status && (
                     <td className="py-4">
                       <span className={cn(
                         "px-2 py-1 rounded-full text-[10px] font-bold",
-                        supplier.active ? "bg-emerald-500/10 text-emerald-500" : "bg-gray-500/10 text-gray-500"
+                        supplier.status === 'paid' ? "bg-emerald-500/10 text-emerald-500" :
+                        supplier.status === 'partial' ? "bg-amber-500/10 text-amber-500" :
+                        "bg-rose-500/10 text-rose-500"
                       )}>
-                        {supplier.active ? 'نشط' : 'غير نشط'}
+                        {supplier.status === 'paid' ? 'خالص' :
+                         supplier.status === 'partial' ? 'جزئي' : 'آجل'}
                       </span>
                     </td>
                   )}
@@ -408,6 +448,28 @@ export default function Suppliers({ user }: SuppliersProps) {
                   onChange={(e) => setEmail(e.target.value)}
                   dir="ltr"
                 />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-400 mb-1">المديونية (ج.م)</label>
+                <input 
+                  type="number" 
+                  className="w-full bg-dark-bg border border-dark-border rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  value={totalDebt}
+                  onChange={(e) => setTotalDebt(e.target.value)}
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-400 mb-1">حالة المديونية</label>
+                <select
+                  className="w-full bg-dark-bg border border-dark-border rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as any)}
+                >
+                  <option value="paid">خالص</option>
+                  <option value="partial">جزئي</option>
+                  <option value="credit">آجل</option>
+                </select>
               </div>
               <div className="flex items-center gap-2">
                 <input 

@@ -50,6 +50,8 @@ export interface Supplier {
   contact_person?: string;
   phone?: string;
   email?: string;
+  total_debt: number;
+  status: 'paid' | 'partial' | 'credit';
   active: boolean;
   created_at: string;
 }
