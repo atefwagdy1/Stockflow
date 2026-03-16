@@ -139,16 +139,18 @@ export default function Dashboard({ session }: { session?: any }) {
   const fetchUser = async () => {
     if (session?.user) {
       setUser(session.user);
-      return;
+      return session.user;
     }
-    const { data: { user } } = await supabase.auth.getUser();
-    setUser(user);
+    const { data, error } = await supabase.auth.getUser();
+    if (error) throw error;
+    setUser(data.user);
+    return data.user;
   };
 
-  const fetchProducts = async () => {
+  const fetchProducts = async (companyIdOverride?: string) => {
     setLoading(true);
     try {
-      const companyId = user?.user_metadata?.company_id || 'default';
+      const companyId = companyIdOverride ?? user?.user_metadata?.company_id ?? 'default';
       const { data, error } = await supabase
         .from('products')
         .select('*')
@@ -185,9 +187,9 @@ export default function Dashboard({ session }: { session?: any }) {
     }
   };
 
-  const fetchShifts = async () => {
+  const fetchShifts = async (companyIdOverride?: string) => {
     try {
-      const companyId = user?.user_metadata?.company_id || 'default';
+      const companyId = companyIdOverride ?? user?.user_metadata?.company_id ?? 'default';
       const { data, error } = await supabase
         .from('shifts')
         .select('*')
@@ -277,9 +279,9 @@ export default function Dashboard({ session }: { session?: any }) {
     };
   }, []);
 
-  const fetchSellers = async () => {
+  const fetchSellers = async (companyIdOverride?: string) => {
     try {
-      const companyId = user?.user_metadata?.company_id || 'default';
+      const companyId = companyIdOverride ?? user?.user_metadata?.company_id ?? 'default';
       const { data, error } = await supabase
         .from('users')
         .select('*')
@@ -293,9 +295,9 @@ export default function Dashboard({ session }: { session?: any }) {
     }
   };
 
-  const fetchSales = async () => {
+  const fetchSales = async (companyIdOverride?: string) => {
     try {
-      const companyId = user?.user_metadata?.company_id || 'default';
+      const companyId = companyIdOverride ?? user?.user_metadata?.company_id ?? 'default';
       const { data, error } = await supabase
         .from('sales')
         .select('*')
@@ -309,9 +311,9 @@ export default function Dashboard({ session }: { session?: any }) {
     }
   };
 
-  const fetchRefillRequests = async () => {
+  const fetchRefillRequests = async (companyIdOverride?: string) => {
     try {
-      const companyId = user?.user_metadata?.company_id || 'default';
+      const companyId = companyIdOverride ?? user?.user_metadata?.company_id ?? 'default';
       const { data, error } = await supabase
         .from('refill_requests')
         .select('*')
@@ -501,7 +503,8 @@ export default function Dashboard({ session }: { session?: any }) {
         created_at: new Date().toISOString(),
       }));
       
-      await supabase.from('products').insert(productsToInsert);
+      const { error } = await supabase.from('products').insert(productsToInsert);
+      if (error) throw error;
       
       alert('تم استيراد الأصناف بنجاح!');
       fetchProducts();
@@ -517,33 +520,71 @@ export default function Dashboard({ session }: { session?: any }) {
 
 
   useEffect(() => {
-    fetchUser();
-    fetchProducts();
-    fetchShifts();
-    fetchSellers();
-    fetchSales();
-    fetchRefillRequests();
+    let isMounted = true;
+    let productsSubscription: any;
+    let requestsSubscription: any;
 
-    // Subscribe to real-time updates for products
-    const companyId = user?.user_metadata?.company_id || 'default';
-    
-    const productsSubscription = supabase
-      .channel('products_changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'products', filter: `company_id=eq.${companyId}` }, () => {
-        fetchProducts();
-      })
-      .subscribe();
+    const init = async () => {
+      try {
+        const currentUser = await fetchUser();
+        const companyId = currentUser?.user_metadata?.company_id;
 
-    const requestsSubscription = supabase
-      .channel('requests_changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'refill_requests', filter: `company_id=eq.${companyId}` }, () => {
-        fetchRefillRequests();
-      })
-      .subscribe();
+        if (!companyId) {
+          console.error('Missing company_id on user metadata');
+          return;
+        }
+
+        // Fetch the company row (required for company-scoped initialization)
+        const { error: companyError } = await supabase
+          .from('companies')
+          .select('*')
+          .eq('id', companyId)
+          .single();
+        if (companyError) throw companyError;
+
+        await Promise.all([
+          fetchProducts(companyId),
+          fetchShifts(companyId),
+          fetchSellers(companyId),
+          fetchSales(companyId),
+          fetchRefillRequests(companyId),
+        ]);
+
+        if (!isMounted) return;
+
+        // Subscribe to real-time updates for this company
+        productsSubscription = supabase
+          .channel('products_changes')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'products', filter: `company_id=eq.${companyId}` },
+            () => {
+              fetchProducts(companyId);
+            }
+          )
+          .subscribe();
+
+        requestsSubscription = supabase
+          .channel('requests_changes')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'refill_requests', filter: `company_id=eq.${companyId}` },
+            () => {
+              fetchRefillRequests(companyId);
+            }
+          )
+          .subscribe();
+      } catch (e) {
+        console.error('Error initializing dashboard data:', e);
+      }
+    };
+
+    init();
 
     return () => {
-      supabase.removeChannel(productsSubscription);
-      supabase.removeChannel(requestsSubscription);
+      isMounted = false;
+      if (productsSubscription) supabase.removeChannel(productsSubscription);
+      if (requestsSubscription) supabase.removeChannel(requestsSubscription);
     };
   }, []);
 
@@ -1980,7 +2021,7 @@ export default function Dashboard({ session }: { session?: any }) {
 
                 if (insertedProduct) {
                   // Record initial prices in history
-                  await supabase.from('price_history').insert([
+                  const { error: historyError } = await supabase.from('price_history').insert([
                     {
                       product_id: insertedProduct.id,
                       company_id: insertedProduct.company_id,
@@ -1998,12 +2039,14 @@ export default function Dashboard({ session }: { session?: any }) {
                       changed_at: new Date().toISOString()
                     }
                   ]);
+                  if (historyError) throw historyError;
                 }
 
                 setShowAddProductModal(false);
                 fetchProducts();
               } catch (error) {
                 console.error('Error adding product:', error);
+                alert('حدث خطأ أثناء إضافة الصنف');
               }
             }} className="space-y-4">
               <div>

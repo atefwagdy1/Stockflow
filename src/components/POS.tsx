@@ -278,10 +278,11 @@ export default function POS({ user, onClose }: POSProps) {
         if (existingCustomers && existingCustomers.length > 0) {
           customerId = existingCustomers[0].id;
           if (remaining > 0) {
-            await supabase
-              .from('customers')
-              .update({ total_debt: existingCustomers[0].total_debt + remaining })
-              .eq('id', customerId);
+              const { error: debtError } = await supabase
+                .from('customers')
+                .update({ total_debt: existingCustomers[0].total_debt + remaining })
+                .eq('id', customerId);
+              if (debtError) throw debtError;
           }
         } else {
           const { data: newCustomer, error: newCustomerError } = await supabase
@@ -322,6 +323,17 @@ export default function POS({ user, onClose }: POSProps) {
       unit_price: isWholesale && item.product.wholesale_price != null ? item.product.wholesale_price : item.product.sell_price
     }));
 
+    const applyLocalCarStockDecrement = () => {
+      setProducts(prev =>
+        prev.map(p => {
+          const cartItem = cart.find(ci => ci.product.id === p.id);
+          if (!cartItem) return p;
+          const nextQty = Math.max(0, (p.car_qty || 0) - cartItem.qty);
+          return { ...p, car_qty: nextQty };
+        })
+      );
+    };
+
     if (navigator.onLine) {
       try {
         const { data: newSale, error: saleError } = await supabase
@@ -337,28 +349,33 @@ export default function POS({ user, onClose }: POSProps) {
           sale_id: newSale.id
         }));
         
-        await supabase.from('sale_items').insert(saleItems);
+        const { error: itemsError } = await supabase.from('sale_items').insert(saleItems);
+        if (itemsError) throw itemsError;
 
         // Update car stock
         for (const item of cart) {
-          const { data: product } = await supabase
+          const { data: product, error: productError } = await supabase
             .from('products')
             .select('car_qty')
             .eq('id', item.product.id)
             .single();
+          if (productError) throw productError;
             
           if (product) {
-            await supabase
+            const { error: stockError } = await supabase
               .from('products')
               .update({ car_qty: product.car_qty - item.qty })
               .eq('id', item.product.id);
+            if (stockError) throw stockError;
           }
         }
       } catch (err) {
         saveOffline({ ...saleData, items: itemsData });
+        applyLocalCarStockDecrement();
       }
     } else {
       saveOffline({ ...saleData, items: itemsData });
+      applyLocalCarStockDecrement();
     }
 
     // Generate Invoice
@@ -370,19 +387,22 @@ export default function POS({ user, onClose }: POSProps) {
     setPaidAmount('');
     setShowCheckoutModal(false);
     localStorage.removeItem('active_cart');
-    fetchProducts();
+    if (navigator.onLine) {
+      fetchProducts();
+    }
     
     // Update active shift total sales
-    if (activeShift) {
+    if (activeShift && navigator.onLine) {
       const totalQtySold = cart.reduce((acc, item) => acc + item.qty, 0);
       try {
-        await supabase
+        const { error: shiftError } = await supabase
           .from('shifts')
           .update({
             total_sales_amount: activeShift.total_sales_amount + totalAmount,
             total_sold_qty: (activeShift.total_sold_qty || 0) + totalQtySold
           })
           .eq('id', activeShift.id);
+        if (shiftError) throw shiftError;
           
         setActiveShift(prev => prev ? { 
           ...prev, 
@@ -511,7 +531,8 @@ export default function POS({ user, onClose }: POSProps) {
 
   const saveOffline = (sale: any) => {
     const pending = JSON.parse(localStorage.getItem('pending_sales') || '[]');
-    const newPending = [...pending, sale];
+    const tempId = sale?.tempId ?? crypto.randomUUID();
+    const newPending = [...pending, { ...sale, tempId }];
     localStorage.setItem('pending_sales', JSON.stringify(newPending));
     setOfflineQueueCount(newPending.length);
     setShowOfflineSuccess(true);
