@@ -210,8 +210,39 @@ export default function Dashboard({ session }: { session?: any }) {
   });
   const [notifications, setNotifications] = useState<{id: string, message: string, time: Date, read: boolean}[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [newNotificationToast, setNewNotificationToast] = useState<{message: string} | null>(null);
 
   useEffect(() => {
+    // Fetch initial partial sales as notifications
+    const fetchInitialNotifications = async () => {
+      try {
+        const companyId = user?.user_metadata?.company_id || 'default';
+        const { data, error } = await supabase
+          .from('sales')
+          .select('*')
+          .eq('company_id', companyId)
+          .eq('status', 'partial')
+          .order('created_at', { ascending: false })
+          .limit(10);
+
+        if (error) throw error;
+
+        if (data) {
+          const initialNotifications = data.map((sale: any) => ({
+            id: sale.id,
+            message: `بيع آجل: ${sale.customer_name} - ${sale.remaining_amount} ج.م`,
+            time: new Date(sale.created_at),
+            read: true // Assume old ones are read
+          }));
+          setNotifications(initialNotifications);
+        }
+      } catch (error) {
+        console.error('Error fetching initial notifications:', error);
+      }
+    };
+
+    fetchInitialNotifications();
+
     const channel = supabase
       .channel('partial-sales')
       .on(
@@ -225,12 +256,18 @@ export default function Dashboard({ session }: { session?: any }) {
         (payload) => {
           const newSale = payload.new as any;
           const notification = {
-            id: crypto.randomUUID(),
+            id: newSale.id || crypto.randomUUID(),
             message: `بيع جديد آجل: ${newSale.customer_name} - ${newSale.remaining_amount} ج.م`,
             time: new Date(),
             read: false
           };
           setNotifications(prev => [notification, ...prev]);
+          setNewNotificationToast({ message: notification.message });
+          
+          // Auto-hide toast
+          setTimeout(() => {
+            setNewNotificationToast(null);
+          }, 5000);
         }
       )
       .subscribe();
@@ -774,6 +811,26 @@ export default function Dashboard({ session }: { session?: any }) {
                     </div>
                   )}
                 </div>
+
+                {/* New Notification Toast */}
+                {newNotificationToast && (
+                  <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[200] bg-brand-600 text-white px-6 py-3 rounded-2xl shadow-2xl shadow-brand-500/20 flex items-center gap-3 animate-in fade-in slide-in-from-top-4">
+                    <div className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
+                      <Bell className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs opacity-80">تنبيه جديد</p>
+                      <p className="font-bold">{newNotificationToast.message}</p>
+                    </div>
+                    <button 
+                      onClick={() => setNewNotificationToast(null)}
+                      className="p-1 hover:bg-white/10 rounded-lg"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
                 <button 
                   onClick={() => setShowPOS(true)}
                   className="px-4 py-2 bg-brand-500/10 text-brand-500 border border-brand-500/20 rounded-xl flex items-center gap-2 hover:bg-brand-500/20 transition-all"

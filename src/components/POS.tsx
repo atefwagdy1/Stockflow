@@ -16,7 +16,8 @@ import {
   Package,
   CloudOff,
   LogOut,
-  AlertTriangle
+  AlertTriangle,
+  Bell
 } from 'lucide-react';
 import { Product, Shift, Sale } from '../types';
 import { cn } from '../lib/utils';
@@ -55,6 +56,9 @@ export default function POS({ user, onClose }: POSProps) {
   const [isPartialPayment, setIsPartialPayment] = useState(false);
   const [inventoryFilter, setInventoryFilter] = useState<'all' | 'low_car'>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [notifications, setNotifications] = useState<{id: string, message: string, time: Date, read: boolean}[]>([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [newNotificationToast, setNewNotificationToast] = useState<{message: string} | null>(null);
 
   const categories = React.useMemo(() => {
     const cats = new Set(products.map(p => p.category));
@@ -68,6 +72,40 @@ export default function POS({ user, onClose }: POSProps) {
     // Check offline queue
     const pendingSales = JSON.parse(localStorage.getItem("pending_sales") || "[]");
     setOfflineQueueCount(pendingSales.length);
+
+    // Real-time notifications for partial sales
+    const channel = supabase
+      .channel('pos-partial-sales')
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'sales',
+          filter: 'status=eq.partial'
+        },
+        (payload) => {
+          const newSale = payload.new as any;
+          const notification = {
+            id: newSale.id || crypto.randomUUID(),
+            message: `بيع جديد آجل: ${newSale.customer_name} - ${newSale.remaining_amount} ج.م`,
+            time: new Date(),
+            read: false
+          };
+          setNotifications(prev => [notification, ...prev]);
+          setNewNotificationToast({ message: notification.message });
+          
+          // Auto-hide toast
+          setTimeout(() => {
+            setNewNotificationToast(null);
+          }, 5000);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   useEffect(() => {
@@ -591,6 +629,25 @@ export default function POS({ user, onClose }: POSProps) {
 
   return (
     <div className="fixed inset-0 z-[60] bg-dark-bg flex flex-col md:flex-row text-right">
+      {/* New Notification Toast */}
+      {newNotificationToast && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[200] bg-brand-600 text-white px-6 py-3 rounded-2xl shadow-2xl shadow-brand-500/20 flex items-center gap-3 animate-in fade-in slide-in-from-top-4">
+          <div className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
+            <Bell className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-xs opacity-80">تنبيه جديد</p>
+            <p className="font-bold">{newNotificationToast.message}</p>
+          </div>
+          <button 
+            onClick={() => setNewNotificationToast(null)}
+            className="p-1 hover:bg-white/10 rounded-lg"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Products Side */}
       <div className={cn(
         "flex-1 flex flex-col h-full overflow-hidden border-l border-dark-border",
@@ -672,6 +729,48 @@ export default function POS({ user, onClose }: POSProps) {
             >
               جملة
             </button>
+          </div>
+
+          {/* Notifications Bell */}
+          <div className="relative mr-2">
+            <button 
+              onClick={() => setShowNotifications(!showNotifications)}
+              className="p-3 bg-white/5 border border-white/10 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-all relative"
+            >
+              <Bell className="w-5 h-5" />
+              {notifications.filter(n => !n.read).length > 0 && (
+                <span className="absolute top-2 right-2 w-2 h-2 bg-rose-500 rounded-full border-2 border-dark-bg"></span>
+              )}
+            </button>
+
+            {showNotifications && (
+              <div className="absolute left-0 top-full mt-2 w-80 glass-card p-4 z-[100] shadow-2xl border border-white/10 animate-in fade-in slide-in-from-top-2">
+                <div className="flex justify-between items-center mb-4">
+                  <h4 className="font-bold">التنبيهات</h4>
+                  <button 
+                    onClick={() => setNotifications(prev => prev.map(n => ({ ...n, read: true })))}
+                    className="text-[10px] text-brand-500 hover:underline"
+                  >
+                    تحديد الكل كمقروء
+                  </button>
+                </div>
+                <div className="space-y-3 max-h-64 overflow-y-auto pr-2">
+                  {notifications.length === 0 ? (
+                    <p className="text-center text-gray-500 text-sm py-4">لا توجد تنبيهات جديدة</p>
+                  ) : (
+                    notifications.map(n => (
+                      <div key={n.id} className={cn(
+                        "p-3 rounded-lg border transition-all",
+                        n.read ? "bg-white/5 border-white/5" : "bg-brand-500/5 border-brand-500/20"
+                      )}>
+                        <p className="text-sm text-gray-200 mb-1">{n.message}</p>
+                        <p className="text-[10px] text-gray-500">{n.time.toLocaleTimeString('ar-EG')}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
