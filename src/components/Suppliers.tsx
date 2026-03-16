@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Supplier } from '../types';
-import { Plus, Search, Edit2, Trash2, Loader2, X } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, Loader2, X, AlertTriangle, Settings2, Calendar } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 interface SuppliersProps {
@@ -12,7 +12,17 @@ export default function Suppliers({ user }: SuppliersProps) {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [searchField, setSearchField] = useState<'all' | 'name' | 'contact_person'>('all');
+  const [visibleColumns, setVisibleColumns] = useState({
+    name: true,
+    contact_person: true,
+    phone: true,
+    email: true,
+    created_at: true
+  });
+  const [showColumnSettings, setShowColumnSettings] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<{ isOpen: boolean, id: string, name: string }>({ isOpen: false, id: '', name: '' });
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -80,8 +90,6 @@ export default function Suppliers({ user }: SuppliersProps) {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف هذا المورد؟')) return;
-    
     try {
       const { error } = await supabase
         .from('suppliers')
@@ -89,6 +97,7 @@ export default function Suppliers({ user }: SuppliersProps) {
         .eq('id', id);
       if (error) throw error;
       await fetchSuppliers();
+      setShowDeleteConfirm({ isOpen: false, id: '', name: '' });
     } catch (error) {
       console.error('Error deleting supplier:', error);
       alert('حدث خطأ أثناء حذف المورد');
@@ -117,11 +126,20 @@ export default function Suppliers({ user }: SuppliersProps) {
     setEditingSupplier(null);
   };
 
-  const filteredSuppliers = suppliers.filter(s => 
-    s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (s.contact_person && s.contact_person.toLowerCase().includes(searchTerm.toLowerCase())) ||
-    (s.phone && s.phone.includes(searchTerm))
-  );
+  const filteredSuppliers = suppliers.filter(s => {
+    const term = searchTerm.toLowerCase();
+    if (searchField === 'name') {
+      return s.name.toLowerCase().includes(term);
+    }
+    if (searchField === 'contact_person') {
+      return s.contact_person?.toLowerCase().includes(term);
+    }
+    return (
+      s.name.toLowerCase().includes(term) ||
+      (s.contact_person && s.contact_person.toLowerCase().includes(term)) ||
+      (s.phone && s.phone.includes(searchTerm))
+    );
+  });
 
   if (loading) {
     return (
@@ -145,35 +163,97 @@ export default function Suppliers({ user }: SuppliersProps) {
       </div>
 
       <div className="glass-card p-6">
-        <div className="relative mb-6">
-          <Search className="w-5 h-5 absolute right-3 top-1/2 -translate-y-1/2 text-gray-500" />
-          <input 
-            type="text" 
-            placeholder="بحث عن مورد..." 
-            className="w-full bg-dark-bg border border-dark-border rounded-xl pr-10 pl-4 py-3 focus:outline-none focus:ring-2 focus:ring-brand-500"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+        <div className="flex flex-col md:flex-row gap-4 mb-6">
+          <div className="flex-1 relative">
+            <Search className="w-5 h-5 absolute right-3 top-1/2 -translate-y-1/2 text-gray-500" />
+            <input 
+              type="text" 
+              placeholder={
+                searchField === 'name' ? "بحث بالاسم..." :
+                searchField === 'contact_person' ? "بحث بالشخص المسؤول..." :
+                "بحث عن مورد..."
+              }
+              className="w-full bg-dark-bg border border-dark-border rounded-xl pr-10 pl-4 py-3 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          
+          <div className="flex gap-2">
+            <select
+              value={searchField}
+              onChange={(e) => setSearchField(e.target.value as any)}
+              className="bg-dark-bg border border-dark-border rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+            >
+              <option value="all">بحث في الكل</option>
+              <option value="name">بحث بالاسم</option>
+              <option value="contact_person">بحث بالشخص المسؤول</option>
+            </select>
+
+            <div className="relative">
+              <button
+                onClick={() => setShowColumnSettings(!showColumnSettings)}
+                className="p-3 bg-dark-bg border border-dark-border rounded-xl hover:bg-white/5 transition-colors"
+                title="تخصيص الأعمدة"
+              >
+                <Settings2 className="w-5 h-5 text-gray-400" />
+              </button>
+
+              {showColumnSettings && (
+                <div className="absolute left-0 top-full mt-2 w-48 glass-card p-4 z-10 shadow-xl border border-white/10">
+                  <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">إظهار/إخفاء الأعمدة</h4>
+                  <div className="space-y-2">
+                    {Object.entries(visibleColumns).map(([key, value]) => (
+                      <label key={key} className="flex items-center gap-2 cursor-pointer group">
+                        <input
+                          type="checkbox"
+                          checked={value}
+                          onChange={() => setVisibleColumns(prev => ({ ...prev, [key]: !value }))}
+                          className="rounded border-white/10 bg-dark-bg text-brand-500 focus:ring-brand-500"
+                        />
+                        <span className="text-sm text-gray-300 group-hover:text-white transition-colors">
+                          {key === 'name' ? 'اسم المورد' :
+                           key === 'contact_person' ? 'الشخص المسؤول' :
+                           key === 'phone' ? 'رقم الهاتف' :
+                           key === 'email' ? 'البريد الإلكتروني' :
+                           'تاريخ الإضافة'}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-right">
             <thead>
               <tr className="border-b border-dark-border text-gray-400">
-                <th className="pb-3 font-medium">اسم المورد</th>
-                <th className="pb-3 font-medium">الشخص المسؤول</th>
-                <th className="pb-3 font-medium">رقم الهاتف</th>
-                <th className="pb-3 font-medium">البريد الإلكتروني</th>
+                {visibleColumns.name && <th className="pb-3 font-medium">اسم المورد</th>}
+                {visibleColumns.contact_person && <th className="pb-3 font-medium">الشخص المسؤول</th>}
+                {visibleColumns.phone && <th className="pb-3 font-medium">رقم الهاتف</th>}
+                {visibleColumns.email && <th className="pb-3 font-medium">البريد الإلكتروني</th>}
+                {visibleColumns.created_at && <th className="pb-3 font-medium">تاريخ الإضافة</th>}
                 <th className="pb-3 font-medium">الإجراءات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-dark-border">
               {filteredSuppliers.map(supplier => (
                 <tr key={supplier.id} className="hover:bg-white/5 transition-colors">
-                  <td className="py-4 font-medium">{supplier.name}</td>
-                  <td className="py-4 text-gray-300">{supplier.contact_person || '-'}</td>
-                  <td className="py-4 text-gray-300" dir="ltr" style={{ textAlign: 'right' }}>{supplier.phone || '-'}</td>
-                  <td className="py-4 text-gray-300">{supplier.email || '-'}</td>
+                  {visibleColumns.name && <td className="py-4 font-medium">{supplier.name}</td>}
+                  {visibleColumns.contact_person && <td className="py-4 text-gray-300">{supplier.contact_person || '-'}</td>}
+                  {visibleColumns.phone && <td className="py-4 text-gray-300" dir="ltr" style={{ textAlign: 'right' }}>{supplier.phone || '-'}</td>}
+                  {visibleColumns.email && <td className="py-4 text-gray-300">{supplier.email || '-'}</td>}
+                  {visibleColumns.created_at && (
+                    <td className="py-4 text-gray-400 text-sm">
+                      <div className="flex items-center gap-1.5 justify-end">
+                        <span>{new Date(supplier.created_at).toLocaleDateString('ar-EG')}</span>
+                        <Calendar className="w-3.5 h-3.5 opacity-50" />
+                      </div>
+                    </td>
+                  )}
                   <td className="py-4">
                     <div className="flex items-center gap-2">
                       <button 
@@ -183,7 +263,7 @@ export default function Suppliers({ user }: SuppliersProps) {
                         <Edit2 className="w-4 h-4" />
                       </button>
                       <button 
-                        onClick={() => handleDelete(supplier.id)}
+                        onClick={() => setShowDeleteConfirm({ isOpen: true, id: supplier.id, name: supplier.name })}
                         className="p-2 text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -203,6 +283,36 @@ export default function Suppliers({ user }: SuppliersProps) {
           </table>
         </div>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm.isOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md glass-card p-8 text-center relative">
+            <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
+              <AlertTriangle className="w-8 h-8 text-red-500" />
+            </div>
+            <h3 className="text-2xl font-bold mb-2">تأكيد الحذف</h3>
+            <p className="text-gray-400 mb-8">
+              هل أنت متأكد من رغبتك في حذف المورد <span className="text-white font-bold">"{showDeleteConfirm.name}"</span>؟
+              هذا الإجراء لا يمكن التراجع عنه.
+            </p>
+            <div className="flex gap-4">
+              <button 
+                onClick={() => setShowDeleteConfirm({ isOpen: false, id: '', name: '' })}
+                className="flex-1 py-3 bg-white/5 hover:bg-white/10 text-white rounded-xl font-bold transition-all"
+              >
+                إلغاء
+              </button>
+              <button 
+                onClick={() => handleDelete(showDeleteConfirm.id)}
+                className="flex-1 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-500/20"
+              >
+                تأكيد الحذف
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">

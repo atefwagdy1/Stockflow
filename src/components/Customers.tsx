@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Customer } from '../types';
-import { Plus, Search, Edit2, Trash2, Loader2, X } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, Loader2, X, AlertTriangle } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 interface CustomersProps {
@@ -13,6 +13,7 @@ export default function Customers({ user }: CustomersProps) {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [showModal, setShowModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<{ isOpen: boolean, id: string, name: string }>({ isOpen: false, id: '', name: '' });
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -76,8 +77,6 @@ export default function Customers({ user }: CustomersProps) {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف هذا العميل؟ سيتم حذف جميع المديونيات المرتبطة به.')) return;
-    
     try {
       const { error } = await supabase
         .from('customers')
@@ -85,6 +84,7 @@ export default function Customers({ user }: CustomersProps) {
         .eq('id', id);
       if (error) throw error;
       await fetchCustomers();
+      setShowDeleteConfirm({ isOpen: false, id: '', name: '' });
     } catch (error) {
       console.error('Error deleting customer:', error);
       alert('حدث خطأ أثناء حذف العميل');
@@ -174,7 +174,7 @@ export default function Customers({ user }: CustomersProps) {
                         <Edit2 className="w-4 h-4" />
                       </button>
                       <button 
-                        onClick={() => handleDelete(customer.id)}
+                        onClick={() => setShowDeleteConfirm({ isOpen: true, id: customer.id, name: customer.name })}
                         className="p-2 text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -194,6 +194,36 @@ export default function Customers({ user }: CustomersProps) {
           </table>
         </div>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm.isOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md glass-card p-8 text-center relative">
+            <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
+              <AlertTriangle className="w-8 h-8 text-red-500" />
+            </div>
+            <h3 className="text-2xl font-bold mb-2">تأكيد الحذف</h3>
+            <p className="text-gray-400 mb-8">
+              هل أنت متأكد من رغبتك في حذف العميل <span className="text-white font-bold">"{showDeleteConfirm.name}"</span>؟
+              سيتم حذف جميع المديونيات المرتبطة به. هذا الإجراء لا يمكن التراجع عنه.
+            </p>
+            <div className="flex gap-4">
+              <button 
+                onClick={() => setShowDeleteConfirm({ isOpen: false, id: '', name: '' })}
+                className="flex-1 py-3 bg-white/5 hover:bg-white/10 text-white rounded-xl font-bold transition-all"
+              >
+                إلغاء
+              </button>
+              <button 
+                onClick={() => handleDelete(showDeleteConfirm.id)}
+                className="flex-1 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-500/20"
+              >
+                تأكيد الحذف
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">

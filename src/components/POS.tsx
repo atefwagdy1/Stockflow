@@ -410,7 +410,8 @@ export default function POS({ user, onClose }: POSProps) {
 
   const filteredProducts = products.filter(p => 
     p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    p.category.toLowerCase().includes(searchTerm.toLowerCase())
+    p.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (p.barcode && p.barcode.includes(searchTerm))
   );
 
   if (showShiftModal) {
@@ -490,14 +491,15 @@ export default function POS({ user, onClose }: POSProps) {
               <span className="sm:hidden">{offlineQueueCount}</span>
             </div>
           )}
-          <div className="flex-1 relative">
-            <Search className="w-5 h-5 absolute right-3 top-1/2 -translate-y-1/2 text-gray-500" />
+          <div className="flex-1 relative group">
+            <Search className="w-5 h-5 absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-brand-500 transition-colors" />
             <input 
               type="text" 
-              placeholder="بحث عن صنف..." 
-              className="w-full bg-white/5 border border-white/10 rounded-xl pr-10 pl-4 py-3 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              placeholder="ابحث بالاسم، التصنيف، أو الباركود..." 
+              className="w-full bg-white/5 border border-white/10 rounded-2xl pr-12 pl-4 py-4 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white/10 transition-all text-lg placeholder:text-gray-600"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              autoFocus
             />
           </div>
           <div className="flex bg-white/5 rounded-xl p-1 border border-white/10">

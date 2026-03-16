@@ -44,11 +44,23 @@ export default function Dashboard({ session }: { session?: any }) {
   const [sortConfig, setSortConfig] = useState<{ key: keyof Product; direction: 'asc' | 'desc' } | null>(null);
 
   const [inventoryFilter, setInventoryFilter] = useState<'all' | 'low_warehouse' | 'low_car'>('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<{ isOpen: boolean, type: 'product' | 'seller' | 'sale', id: string, name: string }>({ isOpen: false, type: 'product', id: '', name: '' });
+
+  const categories = React.useMemo(() => {
+    const cats = new Set(products.map(p => p.category));
+    return Array.from(cats);
+  }, [products]);
 
   const filteredProducts = products.filter(p => {
     const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                         p.category.toLowerCase().includes(searchTerm.toLowerCase());
+                         p.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                         (p.barcode && p.barcode.includes(searchTerm));
     
+    const matchesCategory = categoryFilter === 'all' || p.category === categoryFilter;
+    
+    if (!matchesCategory) return false;
+
     if (inventoryFilter === 'all') return matchesSearch;
     if (inventoryFilter === 'low_warehouse') return matchesSearch && (p.warehouse_qty || 0) < (p.warehouse_min || 5);
     if (inventoryFilter === 'low_car') return matchesSearch && (p.car_qty || 0) < (p.car_min || 3);
@@ -491,6 +503,55 @@ export default function Dashboard({ session }: { session?: any }) {
     await supabase.auth.signOut();
   };
 
+  const handleDeleteProduct = async (id: string) => {
+    try {
+      const { error } = await supabase.from('products').delete().eq('id', id);
+      if (error) throw error;
+      fetchProducts();
+      setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
+    } catch (error) {
+      console.error('Error deleting product:', error);
+      alert('حدث خطأ أثناء حذف الصنف');
+    }
+  };
+
+  const handleDeleteSeller = async (id: string) => {
+    try {
+      const { error } = await supabase.from('users').delete().eq('id', id);
+      if (error) throw error;
+      fetchSellers();
+      setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
+    } catch (error) {
+      console.error('Error deleting seller:', error);
+      alert('حدث خطأ أثناء حذف المندوب');
+    }
+  };
+
+  const handleDeleteSale = async (id: string) => {
+    try {
+      const { error } = await supabase.from('sales').delete().eq('id', id);
+      if (error) throw error;
+      fetchSales();
+      setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
+    } catch (error) {
+      console.error('Error deleting sale:', error);
+      alert('حدث خطأ أثناء حذف العملية');
+    }
+  };
+
+  const totalSalesAmount = React.useMemo(() => {
+    return sales.reduce((acc, sale) => acc + sale.total_amount, 0);
+  }, [sales]);
+
+  const activeCustomersCount = React.useMemo(() => {
+    const uniqueCustomers = new Set(sales.filter(s => s.customer_name).map(s => s.customer_name));
+    return uniqueCustomers.size;
+  }, [sales]);
+
+  const recentSales = React.useMemo(() => {
+    return [...sales].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 5);
+  }, [sales]);
+
   const lowStockItems = products.filter(p => (p.warehouse_qty || 0) < (p.warehouse_min || 5));
   const carLowStockItems = products.filter(p => (p.car_qty || 0) < (p.car_min || 3));
   const totalValue = products.reduce((acc, p) => acc + (p.buy_price * (p.warehouse_qty || 0)), 0);
@@ -831,14 +892,17 @@ export default function Dashboard({ session }: { session?: any }) {
                           >
                             <QrCode className="w-5 h-5" />
                           </button>
-                          {user?.user_metadata?.role === 'general_manager' && (
-                            <button 
-                              onClick={() => setSellerToDelete(seller)}
-                              className="p-2.5 text-gray-500 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all border border-white/5"
-                            >
-                              <Trash2 className="w-5 h-5" />
-                            </button>
-                          )}
+                          <button 
+                            onClick={() => setShowDeleteConfirm({
+                              isOpen: true,
+                              type: 'seller',
+                              id: seller.id,
+                              name: seller.name
+                            })}
+                            className="p-2.5 text-gray-500 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all border border-white/5"
+                          >
+                            <Trash2 className="w-5 h-5" />
+                          </button>
                         </div>
                       </div>
 
@@ -969,7 +1033,12 @@ export default function Dashboard({ session }: { session?: any }) {
                               {user?.user_metadata?.role === 'general_manager' && (
                                 <td className="px-6 py-4">
                                   <button 
-                                    onClick={() => setSaleToDelete(sale)}
+                                    onClick={() => setShowDeleteConfirm({
+                                      isOpen: true,
+                                      type: 'sale',
+                                      id: sale.id,
+                                      name: `عملية رقم #${sale.id.slice(0, 8)}`
+                                    })}
                                     className="p-1.5 hover:bg-red-500/20 hover:text-red-500 rounded-md transition-colors"
                                     title="حذف العملية"
                                   >
@@ -996,16 +1065,16 @@ export default function Dashboard({ session }: { session?: any }) {
                 {/* Stats Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
                   <StatCard 
-                    icon={<Package className="text-blue-500" />} 
-                    label="إجمالي الأصناف" 
-                    value={products.length} 
-                    trend="+12% من الشهر الماضي"
+                    icon={<TrendingUp className="text-emerald-500" />} 
+                    label="إجمالي المبيعات" 
+                    value={`${totalSalesAmount.toLocaleString()} ج.م`} 
+                    trend="إجمالي مبيعات المنظومة"
                   />
                   <StatCard 
-                    icon={<TrendingUp className="text-emerald-500" />} 
-                    label="قيمة المخزن" 
-                    value={`${totalValue.toLocaleString()} ج.م`} 
-                    trend="إجمالي قيمة الأصول"
+                    icon={<Users className="text-blue-500" />} 
+                    label="عملاء نشطون" 
+                    value={activeCustomersCount} 
+                    trend="عملاء قاموا بعمليات شراء"
                   />
                   <StatCard 
                     icon={<AlertTriangle className="text-amber-500" />} 
@@ -1021,6 +1090,74 @@ export default function Dashboard({ session }: { session?: any }) {
                     trend="أصناف تحتاج تعبئة"
                     warning={carLowStockItems.length > 0}
                   />
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
+                  {/* Recent Sales Summary */}
+                  <div className="lg:col-span-2 glass-card overflow-hidden">
+                    <div className="p-6 border-b border-dark-border flex justify-between items-center">
+                      <h3 className="text-lg font-semibold">آخر العمليات</h3>
+                      <button 
+                        onClick={() => setActiveTab('sales')}
+                        className="text-brand-500 hover:text-brand-400 text-sm font-bold flex items-center gap-1"
+                      >
+                        عرض الكل
+                        <ExternalLink className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-right">
+                        <thead>
+                          <tr className="bg-dark-bg/50 text-gray-400 text-xs uppercase tracking-wider">
+                            <th className="px-6 py-3 font-medium">العميل</th>
+                            <th className="px-6 py-3 font-medium">الإجمالي</th>
+                            <th className="px-6 py-3 font-medium">الحالة</th>
+                            <th className="px-6 py-3 font-medium">التاريخ</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-dark-border">
+                          {recentSales.map((sale) => (
+                            <tr key={sale.id} className="hover:bg-white/5 transition-colors">
+                              <td className="px-6 py-4 text-sm font-medium">{sale.customer_name || 'عميل نقدي'}</td>
+                              <td className="px-6 py-4 text-sm font-bold text-brand-500">{sale.total_amount.toLocaleString()} ج.م</td>
+                              <td className="px-6 py-4">
+                                {sale.remaining_amount > 0 ? (
+                                  <span className="px-2 py-0.5 bg-amber-500/10 text-amber-500 rounded-full text-[10px] font-bold">آجل</span>
+                                ) : (
+                                  <span className="px-2 py-0.5 bg-emerald-500/10 text-emerald-500 rounded-full text-[10px] font-bold">مكتمل</span>
+                                )}
+                              </td>
+                              <td className="px-6 py-4 text-xs text-gray-500">{new Date(sale.created_at).toLocaleDateString('ar-EG')}</td>
+                            </tr>
+                          ))}
+                          {recentSales.length === 0 && (
+                            <tr>
+                              <td colSpan={4} className="px-6 py-8 text-center text-gray-500">لا توجد مبيعات مؤخراً</td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Quick Actions or more stats */}
+                  <div className="glass-card p-6">
+                    <h3 className="text-lg font-semibold mb-6">إحصائيات سريعة</h3>
+                    <div className="space-y-6">
+                      <div className="flex justify-between items-center">
+                        <span className="text-gray-400 text-sm">إجمالي الأصناف</span>
+                        <span className="font-bold">{products.length}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-gray-400 text-sm">إجمالي المخزون</span>
+                        <span className="font-bold">{products.reduce((acc, p) => acc + (p.warehouse_qty || 0), 0)}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-gray-400 text-sm">إجمالي المديونيات</span>
+                        <span className="font-bold text-red-500">{debtorsList.reduce((acc, d) => acc + d.total_debt, 0).toLocaleString()} ج.م</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Inventory Table */}
@@ -1059,6 +1196,16 @@ export default function Dashboard({ session }: { session?: any }) {
                       </div>
                     </div>
                     <div className="flex items-center gap-4 w-full sm:w-auto">
+                      <select 
+                        value={categoryFilter}
+                        onChange={(e) => setCategoryFilter(e.target.value)}
+                        className="bg-dark-bg border border-dark-border rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      >
+                        <option value="all">كل التصنيفات</option>
+                        {categories.map(cat => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
                       <CSVImport type="product" onImport={handleProductImport} />
                       <div className="relative">
                         <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-gray-500" />
@@ -1227,6 +1374,18 @@ export default function Dashboard({ session }: { session?: any }) {
                                       >
                                         <History className="w-4 h-4" />
                                       </button>
+                                      <button 
+                                        onClick={() => setShowDeleteConfirm({
+                                          isOpen: true,
+                                          type: 'product',
+                                          id: product.id,
+                                          name: product.name
+                                        })}
+                                        className="p-1.5 hover:bg-red-500/20 hover:text-red-500 rounded-md transition-colors"
+                                        title="حذف الصنف"
+                                      >
+                                        <Trash2 className="w-4 h-4" />
+                                      </button>
                                       {user?.user_metadata?.role === 'general_manager' && (
                                         <button 
                                           onClick={() => updateStock(product.id, product.warehouse_qty || 0, -1, 'warehouse')}
@@ -1251,6 +1410,40 @@ export default function Dashboard({ session }: { session?: any }) {
           </>
         )}
       </main>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm.isOpen && (
+        <div className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md glass-card p-8 text-center relative">
+            <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
+              <AlertTriangle className="w-8 h-8 text-red-500" />
+            </div>
+            <h3 className="text-2xl font-bold mb-2">تأكيد الحذف</h3>
+            <p className="text-gray-400 mb-8">
+              هل أنت متأكد من رغبتك في حذف <span className="text-white font-bold">"{showDeleteConfirm.name}"</span>؟
+              هذا الإجراء لا يمكن التراجع عنه.
+            </p>
+            <div className="flex gap-4">
+              <button 
+                onClick={() => setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false })}
+                className="flex-1 py-3 bg-white/5 hover:bg-white/10 text-white rounded-xl font-bold transition-all"
+              >
+                إلغاء
+              </button>
+              <button 
+                onClick={() => {
+                  if (showDeleteConfirm.type === 'product') handleDeleteProduct(showDeleteConfirm.id);
+                  else if (showDeleteConfirm.type === 'seller') handleDeleteSeller(showDeleteConfirm.id);
+                  else if (showDeleteConfirm.type === 'sale') handleDeleteSale(showDeleteConfirm.id);
+                }}
+                className="flex-1 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-500/20"
+              >
+                تأكيد الحذف
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Price History Modal */}
       {showPriceHistoryProduct && (
