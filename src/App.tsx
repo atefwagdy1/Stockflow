@@ -4,6 +4,7 @@ import Login from './components/Login';
 import Dashboard from './components/Dashboard';
 import Landing from './components/Landing';
 import { Loader2, Wifi, WifiOff, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Toaster } from 'react-hot-toast';
 
 export default function App() {
   const [session, setSession] = useState<any>(null);
@@ -205,6 +206,19 @@ export default function App() {
 
   return (
     <div className="min-h-screen relative bg-dark-bg text-white selection:bg-brand-500/30" dir="rtl">
+      <Toaster
+        position="top-center"
+        toastOptions={{
+          duration: 3500,
+          style: {
+            background: 'rgba(18, 24, 38, 0.92)',
+            color: '#fff',
+            border: '1px solid rgba(255,255,255,0.08)',
+            padding: '12px 14px',
+            borderRadius: '14px',
+          },
+        }}
+      />
       {/* Global Sync & Connectivity Overlay */}
       <div className="fixed top-4 left-4 z-[100] flex flex-col gap-2 items-start pointer-events-none">
         <div className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold backdrop-blur-xl border shadow-2xl transition-all duration-500 pointer-events-auto ${

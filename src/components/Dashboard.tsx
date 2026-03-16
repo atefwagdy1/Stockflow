@@ -26,6 +26,7 @@ import {
   Bell,
   Settings2
 } from 'lucide-react';
+import { toast } from 'react-hot-toast';
 import { QRCodeSVG } from 'qrcode.react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -213,6 +214,8 @@ export default function Dashboard({ session }: { session?: any }) {
   const [notifications, setNotifications] = useState<{id: string, message: string, time: Date, read: boolean}[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [newNotificationToast, setNewNotificationToast] = useState<{message: string} | null>(null);
+
+  const comingSoon = () => toast.info('هذه الميزة ستكون متوفرة قريباً');
 
   useEffect(() => {
     // Fetch initial partial sales as notifications
@@ -447,7 +450,12 @@ export default function Dashboard({ session }: { session?: any }) {
 
   const handleLogout = async () => {
     localStorage.removeItem('seller_session');
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+    } finally {
+      // Ensure QR seller sessions are cleared immediately and UI resets even if signOut fails.
+      window.location.reload();
+    }
   };
 
   const handleDeleteProduct = async (id: string) => {
@@ -900,7 +908,11 @@ export default function Dashboard({ session }: { session?: any }) {
                   </div>
                   <div className="flex items-center gap-4">
                     <div className="relative group">
-                      <button className="p-2 bg-white/5 border border-white/10 rounded-lg text-gray-400 hover:text-white transition-all flex items-center gap-2 text-xs">
+                      <button
+                        onClick={comingSoon}
+                        className="p-2 bg-white/5 border border-white/10 rounded-lg text-gray-400 hover:text-white transition-all flex items-center gap-2 text-xs"
+                        title="قريباً"
+                      >
                         <Settings2 className="w-4 h-4" />
                         تخصيص تقرير PDF
                       </button>
@@ -1239,7 +1251,8 @@ export default function Dashboard({ session }: { session?: any }) {
                   </div>
                 </div>
                 <div className="glass-card overflow-hidden">
-                  <div className="overflow-x-auto">
+                  {/* Desktop/tablet table */}
+                  <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-right">
                       <thead>
                         <tr className="bg-dark-bg/50 text-gray-400 text-sm uppercase tracking-wider">
@@ -1299,6 +1312,55 @@ export default function Dashboard({ session }: { session?: any }) {
                         )}
                       </tbody>
                     </table>
+                  </div>
+
+                  {/* Mobile card layout */}
+                  <div className="md:hidden divide-y divide-dark-border">
+                    {sales.length === 0 ? (
+                      <div className="px-6 py-12 text-center text-gray-500">
+                        لا توجد مبيعات مسجلة حالياً.
+                      </div>
+                    ) : (
+                      sales.map((sale) => (
+                        <div key={sale.id} className="p-4 space-y-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-sm font-mono text-gray-400">#{sale.id.slice(0, 8)}</span>
+                            <span className="text-xs text-gray-400">{new Date(sale.created_at).toLocaleString('ar-EG')}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-bold truncate">{sale.customer_name || 'عميل نقدي'}</span>
+                            <span className="font-bold text-brand-500 whitespace-nowrap">{sale.total_amount.toLocaleString()} ج.م</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-3">
+                            <div>
+                              {sale.remaining_amount > 0 ? (
+                                <span className="px-3 py-1 bg-rose-500/10 text-rose-500 rounded-full text-xs font-bold border border-rose-500/20">
+                                  آجل ({sale.remaining_amount.toLocaleString()} ج.م)
+                                </span>
+                              ) : (
+                                <span className="px-3 py-1 bg-emerald-500/10 text-emerald-500 rounded-full text-xs font-bold border border-emerald-500/20">
+                                  مكتملة
+                                </span>
+                              )}
+                            </div>
+                            {user?.user_metadata?.role === 'general_manager' && (
+                              <button
+                                onClick={() => setShowDeleteConfirm({
+                                  isOpen: true,
+                                  type: 'sale',
+                                  id: sale.id,
+                                  name: `عملية رقم #${sale.id.slice(0, 8)}`
+                                })}
+                                className="p-2 -m-2 hover:bg-red-500/20 hover:text-red-500 rounded-lg transition-colors"
+                                title="حذف العملية"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               </div>
@@ -2381,13 +2443,13 @@ export default function Dashboard({ session }: { session?: any }) {
 
 function NavItem({ icon, label, active = false }: { icon: React.ReactNode, label: string, active?: boolean }) {
   return (
-    <a href="#" className={cn(
+    <div className={cn(
       "flex items-center gap-3 px-4 py-3 rounded-xl transition-all",
       active ? "bg-brand-600 text-white shadow-lg shadow-brand-600/20" : "text-gray-400 hover:text-white hover:bg-white/5"
     )}>
       {React.cloneElement(icon as React.ReactElement<{ className?: string }>, { className: "w-5 h-5" })}
       <span className="font-medium">{label}</span>
-    </a>
+    </div>
   );
 }
 

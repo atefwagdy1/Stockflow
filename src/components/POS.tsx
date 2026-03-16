@@ -675,8 +675,13 @@ export default function POS({ user, onClose }: POSProps) {
         mobileTab !== 'sales' && "hidden md:flex"
       )}>
         <div className="p-4 border-b border-dark-border flex items-center gap-4">
-          <button onClick={() => {
+          <button onClick={async () => {
             localStorage.removeItem('seller_session');
+            try {
+              await supabase.auth.signOut();
+            } catch {
+              // ignore; seller session may be local-only
+            }
             window.location.reload();
           }} className="p-2 hover:bg-red-500/10 text-red-500 rounded-lg min-h-[48px] min-w-[48px] transition-colors" title="تسجيل الخروج">
             <LogOut className="w-6 h-6" />
