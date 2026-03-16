@@ -134,12 +134,26 @@ export default function POS({ user, onClose }: POSProps) {
         
       if (error) throw error;
       
+      // Merge per-seller car stock (car_stock) into product.car_qty for POS display.
+      const sellerId = user?.uid || user?.id;
+      let carStockByProductId: Record<string, number> = {};
+
+      if (sellerId) {
+        const { data: carStockRows, error: carStockError } = await supabase
+          .from('car_stock')
+          .select('product_id,qty')
+          .eq('company_id', companyId)
+          .eq('seller_id', sellerId);
+        if (carStockError) throw carStockError;
+        carStockByProductId = Object.fromEntries((carStockRows ?? []).map((r: any) => [r.product_id, r.qty]));
+      }
+
       const mapped = data.map((doc: any) => ({
         id: doc.id,
         ...doc,
         warehouse_qty: doc.warehouse_qty || 0,
         warehouse_min: doc.warehouse_min || 0,
-        car_qty: doc.car_qty || 0,
+        car_qty: carStockByProductId[doc.id] ?? 0,
         car_min: doc.car_min || 0
       }));
       setProducts(mapped);
@@ -277,19 +291,14 @@ export default function POS({ user, onClose }: POSProps) {
 
         if (existingCustomers && existingCustomers.length > 0) {
           customerId = existingCustomers[0].id;
-          if (remaining > 0) {
-              const { error: debtError } = await supabase
-                .from('customers')
-                .update({ total_debt: existingCustomers[0].total_debt + remaining })
-                .eq('id', customerId);
-              if (debtError) throw debtError;
-          }
+          // Debt is tracked atomically in `record_sale` (debt_balance), not client-side.
         } else {
           const { data: newCustomer, error: newCustomerError } = await supabase
             .from('customers')
             .insert({
               company_id: companyId,
               name: customerName.trim(),
+              debt_balance: remaining,
               total_debt: remaining,
               created_at: new Date().toISOString()
             })
@@ -323,6 +332,8 @@ export default function POS({ user, onClose }: POSProps) {
       unit_price: isWholesale && item.product.wholesale_price != null ? item.product.wholesale_price : item.product.sell_price
     }));
 
+    const localUuid = crypto.randomUUID();
+
     const applyLocalCarStockDecrement = () => {
       setProducts(prev =>
         prev.map(p => {
@@ -336,45 +347,24 @@ export default function POS({ user, onClose }: POSProps) {
 
     if (navigator.onLine) {
       try {
-        const { data: newSale, error: saleError } = await supabase
-          .from('sales')
-          .insert(saleData)
-          .select()
-          .single();
-          
+        const { data: saleId, error: saleError } = await supabase.rpc('record_sale', {
+          p_company_id: companyId,
+          p_seller_id: user.uid || user.id,
+          p_local_uuid: localUuid,
+          p_customer_id: customerId,
+          p_customer_name: customerName.trim() || null,
+          p_paid_amount: paid,
+          p_payment_method: 'cash',
+          p_items: itemsData,
+        });
         if (saleError) throw saleError;
-
-        const saleItems = itemsData.map(item => ({
-          ...item,
-          sale_id: newSale.id
-        }));
-        
-        const { error: itemsError } = await supabase.from('sale_items').insert(saleItems);
-        if (itemsError) throw itemsError;
-
-        // Update car stock
-        for (const item of cart) {
-          const { data: product, error: productError } = await supabase
-            .from('products')
-            .select('car_qty')
-            .eq('id', item.product.id)
-            .single();
-          if (productError) throw productError;
-            
-          if (product) {
-            const { error: stockError } = await supabase
-              .from('products')
-              .update({ car_qty: product.car_qty - item.qty })
-              .eq('id', item.product.id);
-            if (stockError) throw stockError;
-          }
-        }
+        void saleId;
       } catch (err) {
-        saveOffline({ ...saleData, items: itemsData });
+        saveOffline({ ...saleData, items: itemsData, local_uuid: localUuid });
         applyLocalCarStockDecrement();
       }
     } else {
-      saveOffline({ ...saleData, items: itemsData });
+      saveOffline({ ...saleData, items: itemsData, local_uuid: localUuid });
       applyLocalCarStockDecrement();
     }
 
@@ -459,16 +449,18 @@ export default function POS({ user, onClose }: POSProps) {
     
     setIsProcessing(true);
     try {
-      const { error: updateError } = await supabase
-        .from('products')
-        .update({
-          warehouse_qty: selectedTransferProduct.warehouse_qty - qty,
-          car_qty: (selectedTransferProduct.car_qty || 0) + qty
-        })
-        .eq('id', selectedTransferProduct.id);
-      
-      if (updateError) throw updateError;
-      
+      const companyId = user?.user_metadata?.company_id || 'default';
+      const sellerId = user?.uid || user?.id;
+      if (!sellerId) throw new Error('Missing seller id');
+
+      const { error: rpcError } = await supabase.rpc('transfer_stock_to_car', {
+        p_company_id: companyId,
+        p_seller_id: sellerId,
+        p_product_id: selectedTransferProduct.id,
+        p_qty: qty,
+      });
+      if (rpcError) throw rpcError;
+
       // Success: Clear state and close modal
       setTransferQty('1');
       setSelectedTransferProduct(null);
@@ -532,7 +524,8 @@ export default function POS({ user, onClose }: POSProps) {
   const saveOffline = (sale: any) => {
     const pending = JSON.parse(localStorage.getItem('pending_sales') || '[]');
     const tempId = sale?.tempId ?? crypto.randomUUID();
-    const newPending = [...pending, { ...sale, tempId }];
+    const local_uuid = sale?.local_uuid ?? crypto.randomUUID();
+    const newPending = [...pending, { ...sale, tempId, local_uuid }];
     localStorage.setItem('pending_sales', JSON.stringify(newPending));
     setOfflineQueueCount(newPending.length);
     setShowOfflineSuccess(true);

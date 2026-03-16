@@ -5,6 +5,7 @@ import Dashboard from './components/Dashboard';
 import Landing from './components/Landing';
 import { Loader2, Wifi, WifiOff, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
+import { toast } from 'react-hot-toast';
 
 export default function App() {
   const [session, setSession] = useState<any>(null);
@@ -43,47 +44,23 @@ export default function App() {
       const processedIds: string[] = [];
 
       for (const sale of offlineSales) {
-        const { items, tempId, ...saleData } = sale;
+        const { items, tempId, local_uuid, ...saleData } = sale;
         
-        // 1. Insert Master Sale
-        const { data: newSale, error: saleError } = await supabase
-          .from('sales')
-          .insert(saleData)
-          .select()
-          .single();
-          
+        // Idempotent + atomic sync
+        const { error: saleError } = await supabase.rpc('record_sale', {
+          p_company_id: saleData.company_id,
+          p_seller_id: saleData.seller_id,
+          p_local_uuid: local_uuid,
+          p_customer_id: saleData.customer_id ?? null,
+          p_customer_name: saleData.customer_name ?? null,
+          p_paid_amount: saleData.paid_amount,
+          p_payment_method: saleData.payment_method ?? 'cash',
+          p_items: items ?? [],
+        });
+
         if (saleError) {
           console.error("Error syncing sale:", saleError);
           continue; // Skip this one and try next
-        }
-        
-        // 2. Insert Sale Items & Update Stock
-        if (items && items.length > 0) {
-          const saleItems = items.map((item: any) => ({
-            ...item,
-            sale_id: newSale.id
-          }));
-          
-          const { error: itemsError } = await supabase.from('sale_items').insert(saleItems);
-          if (itemsError) {
-            console.error("Error syncing sale items:", itemsError);
-          } else {
-            // Update car stock via RPC or batch update
-            for (const item of items) {
-              const { data: product } = await supabase
-                .from('products')
-                .select('car_qty')
-                .eq('id', item.product_id)
-                .single();
-                
-              if (product) {
-                await supabase
-                  .from('products')
-                  .update({ car_qty: Math.max(0, product.car_qty - item.qty) })
-                  .eq('id', item.product_id);
-              }
-            }
-          }
         }
         
         // Mark as processed
@@ -187,6 +164,8 @@ export default function App() {
       } else {
         setSession(null);
         setLoading(false);
+        setShowLogin(true);
+        toast.error('انتهت الجلسة، يرجى تسجيل الدخول ثانية');
       }
     });
 

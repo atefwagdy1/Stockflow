@@ -460,7 +460,8 @@ export default function Dashboard({ session }: { session?: any }) {
 
   const handleDeleteProduct = async (id: string) => {
     try {
-      const { error } = await supabase.from('products').delete().eq('id', id);
+      const companyId = user?.user_metadata?.company_id || 'default';
+      const { error } = await supabase.from('products').delete().eq('id', id).eq('company_id', companyId);
       if (error) throw error;
       fetchProducts();
       setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
@@ -472,7 +473,8 @@ export default function Dashboard({ session }: { session?: any }) {
 
   const handleDeleteSeller = async (id: string) => {
     try {
-      const { error } = await supabase.from('users').delete().eq('id', id);
+      const companyId = user?.user_metadata?.company_id || 'default';
+      const { error } = await supabase.from('users').delete().eq('id', id).eq('company_id', companyId);
       if (error) throw error;
       fetchSellers();
       setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
@@ -484,7 +486,8 @@ export default function Dashboard({ session }: { session?: any }) {
 
   const handleDeleteSale = async (id: string) => {
     try {
-      const { error } = await supabase.from('sales').delete().eq('id', id);
+      const companyId = user?.user_metadata?.company_id || 'default';
+      const { error } = await supabase.from('sales').delete().eq('id', id).eq('company_id', companyId);
       if (error) throw error;
       fetchSales();
       setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
