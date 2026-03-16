@@ -43,6 +43,16 @@ export interface StockLevel {
   car_min: number;
 }
 
+export interface Supplier {
+  id: string;
+  company_id: string;
+  name: string;
+  contact_person?: string;
+  phone?: string;
+  email?: string;
+  created_at: string;
+}
+
 export interface Customer {
   id: string;
   company_id: string;

@@ -45,6 +45,17 @@ CREATE TABLE products (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- Suppliers Table
+CREATE TABLE suppliers (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  company_id UUID REFERENCES companies(id) ON DELETE CASCADE NOT NULL,
+  name TEXT NOT NULL,
+  contact_person TEXT,
+  phone TEXT,
+  email TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- Customers Table (Debtors)
 CREATE TABLE customers (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -130,6 +141,7 @@ CREATE TABLE refill_requests (
 ALTER TABLE companies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE products ENABLE ROW LEVEL SECURITY;
+ALTER TABLE suppliers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE customers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sales ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sale_items ENABLE ROW LEVEL SECURITY;
@@ -143,6 +155,7 @@ ALTER TABLE refill_requests ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Allow all users" ON companies FOR ALL USING (true);
 CREATE POLICY "Allow all users" ON users FOR ALL USING (true);
 CREATE POLICY "Allow all users" ON products FOR ALL USING (true);
+CREATE POLICY "Allow all users" ON suppliers FOR ALL USING (true);
 CREATE POLICY "Allow all users" ON customers FOR ALL USING (true);
 CREATE POLICY "Allow all users" ON sales FOR ALL USING (true);
 CREATE POLICY "Allow all users" ON sale_items FOR ALL USING (true);

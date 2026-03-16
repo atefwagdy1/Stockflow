@@ -32,6 +32,9 @@ import { cn } from '../lib/utils';
 import POS from './POS';
 import Logo from './Logo';
 import CSVImport from './CSVImport';
+import Reports from './Reports';
+import Suppliers from './Suppliers';
+import Customers from './Customers';
 
 export default function Dashboard({ session }: { session?: any }) {
   const [products, setProducts] = useState<Product[]>([]);
@@ -68,7 +71,7 @@ export default function Dashboard({ session }: { session?: any }) {
     return sortableProducts;
   }, [filteredProducts, sortConfig]);
 
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'inventory' | 'sales' | 'reconciliation' | 'sellers' | 'debtors' | 'refill_requests'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'inventory' | 'sales' | 'reconciliation' | 'sellers' | 'debtors' | 'refill_requests' | 'reports' | 'suppliers' | 'customers'>('dashboard');
   const [showPOS, setShowPOS] = useState(session?.isSeller || false);
   const [showAddProductModal, setShowAddProductModal] = useState(false);
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -498,11 +501,20 @@ export default function Dashboard({ session }: { session?: any }) {
               <button onClick={() => { setActiveTab('sales'); setShowSidebar(false); }} className="w-full">
                 <NavItem icon={<ShoppingCart />} label="المبيعات" active={activeTab === 'sales'} />
               </button>
+              <button onClick={() => { setActiveTab('reports'); setShowSidebar(false); }} className="w-full">
+                <NavItem icon={<TrendingUp />} label="التقارير" active={activeTab === 'reports'} />
+              </button>
               <button onClick={() => { setActiveTab('reconciliation'); setShowSidebar(false); }} className="w-full">
                 <NavItem icon={<ClipboardCheck />} label="تقفيل الوردية" active={activeTab === 'reconciliation'} />
               </button>
               <button onClick={() => { setActiveTab('debtors'); setShowSidebar(false); }} className="w-full">
                 <NavItem icon={<Users />} label="الديون (الآجل)" active={activeTab === 'debtors'} />
+              </button>
+              <button onClick={() => { setActiveTab('customers'); setShowSidebar(false); }} className="w-full">
+                <NavItem icon={<UserCheck />} label="العملاء" active={activeTab === 'customers'} />
+              </button>
+              <button onClick={() => { setActiveTab('suppliers'); setShowSidebar(false); }} className="w-full">
+                <NavItem icon={<Package />} label="الموردين" active={activeTab === 'suppliers'} />
               </button>
               <button onClick={() => { setActiveTab('sellers'); setShowSidebar(false); }} className="w-full">
                 <NavItem icon={<UserCheck />} label="المندوبين" active={activeTab === 'sellers'} />
@@ -928,6 +940,12 @@ export default function Dashboard({ session }: { session?: any }) {
                   </div>
                 </div>
               </div>
+            ) : activeTab === 'reports' ? (
+              <Reports user={user} />
+            ) : activeTab === 'suppliers' ? (
+              <Suppliers user={user} />
+            ) : activeTab === 'customers' ? (
+              <Customers user={user} />
             ) : (
               <>
                 {/* Stats Grid */}

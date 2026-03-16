@@ -14,10 +14,13 @@ import {
   ArrowRight,
   User as UserIcon,
   Package,
-  CloudOff
+  CloudOff,
+  LogOut
 } from 'lucide-react';
 import { Product, Shift, Sale } from '../types';
 import { cn } from '../lib/utils';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 interface POSProps {
   user: any;
@@ -277,6 +280,9 @@ export default function POS({ user, onClose }: POSProps) {
       saveOffline({ ...saleData, items: itemsData });
     }
 
+    // Generate Invoice
+    generateInvoice(saleData, itemsData, cart);
+
     setCart([]);
     setCustomerName('');
     setPaidAmount('');
@@ -341,6 +347,48 @@ export default function POS({ user, onClose }: POSProps) {
     setOfflineQueueCount(newPending.length);
     setShowOfflineSuccess(true);
     setTimeout(() => setShowOfflineSuccess(false), 3000);
+  };
+
+  const generateInvoice = (saleData: any, itemsData: any[], cartItems: any[]) => {
+    const doc = new jsPDF();
+    
+    // Header
+    doc.setFontSize(20);
+    doc.text('StockFlow Invoice', 105, 20, { align: 'center' });
+    
+    doc.setFontSize(12);
+    doc.text(`Date: ${new Date().toLocaleString()}`, 20, 40);
+    doc.text(`Customer: ${saleData.customer_name}`, 20, 50);
+    doc.text(`Payment Method: ${saleData.payment_method}`, 20, 60);
+
+    // Items Table
+    const tableColumn = ["Product", "Qty", "Unit Price", "Total"];
+    const tableRows = cartItems.map(item => {
+      const price = isWholesale && item.product.wholesale_price != null ? item.product.wholesale_price : item.product.sell_price;
+      return [
+        item.product.name,
+        item.qty.toString(),
+        `${price} EGP`,
+        `${price * item.qty} EGP`
+      ];
+    });
+
+    autoTable(doc, {
+      head: [tableColumn],
+      body: tableRows,
+      startY: 70,
+      theme: 'grid',
+      styles: { font: 'helvetica', halign: 'right' },
+      headStyles: { fillColor: [59, 130, 246] }
+    });
+
+    // Totals
+    const finalY = (doc as any).lastAutoTable.finalY || 70;
+    doc.text(`Total Amount: ${saleData.total_amount} EGP`, 20, finalY + 10);
+    doc.text(`Paid Amount: ${saleData.paid_amount} EGP`, 20, finalY + 20);
+    doc.text(`Remaining Amount: ${saleData.remaining_amount} EGP`, 20, finalY + 30);
+
+    doc.save(`Invoice_${Date.now()}.pdf`);
   };
 
   const filteredProducts = products.filter(p => 
@@ -412,8 +460,11 @@ export default function POS({ user, onClose }: POSProps) {
         mobileTab !== 'sales' && "hidden md:flex"
       )}>
         <div className="p-4 border-b border-dark-border flex items-center gap-4">
-          <button onClick={onClose} className="p-2 hover:bg-white/5 rounded-lg min-h-[48px] min-w-[48px]">
-            <X className="w-6 h-6" />
+          <button onClick={() => {
+            localStorage.removeItem('seller_session');
+            window.location.reload();
+          }} className="p-2 hover:bg-red-500/10 text-red-500 rounded-lg min-h-[48px] min-w-[48px] transition-colors" title="تسجيل الخروج">
+            <LogOut className="w-6 h-6" />
           </button>
           {offlineQueueCount > 0 && (
             <div className="flex items-center gap-2 px-3 py-2 bg-amber-500/10 text-amber-500 rounded-xl text-sm font-medium border border-amber-500/20 whitespace-nowrap">
