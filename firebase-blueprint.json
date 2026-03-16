@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "Company": {
+      "title": "Company",
+      "description": "A tenant in the system.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "license_expiry": { "type": "string", "format": "date-time" },
+        "active": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "active", "created_at"]
+    },
+    "User": {
+      "title": "User",
+      "description": "A user belonging to a company.",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["app_manager", "general_manager", "inventory_manager", "seller"] },
+        "active": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "name", "email", "role", "active", "created_at"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "A product available for sale by a company.",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "unit": { "type": "string" },
+        "buy_price": { "type": "number" },
+        "sell_price": { "type": "number" },
+        "barcode": { "type": "string" },
+        "warehouse_qty": { "type": "number" },
+        "warehouse_min": { "type": "number" },
+        "car_qty": { "type": "number" },
+        "car_min": { "type": "number" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "name", "category", "unit", "buy_price", "sell_price", "warehouse_qty", "warehouse_min", "car_qty", "car_min", "created_at"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "A customer belonging to a company.",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "name", "created_at"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "A sale transaction.",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string" },
+        "seller_id": { "type": "string" },
+        "customer_id": { "type": "string" },
+        "total_amount": { "type": "number" },
+        "paid_amount": { "type": "number" },
+        "remaining_amount": { "type": "number" },
+        "payment_method": { "type": "string", "enum": ["cash", "wallet", "bank"] },
+        "status": { "type": "string" },
+        "location_lat": { "type": "string" },
+        "location_lng": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "product_id": { "type": "string" },
+              "qty": { "type": "number" },
+              "unit_price": { "type": "number" }
+            },
+            "required": ["product_id", "qty", "unit_price"]
+          }
+        }
+      },
+      "required": ["company_id", "seller_id", "customer_id", "total_amount", "paid_amount", "remaining_amount", "payment_method", "status", "created_at", "items"]
+    },
+    "Shift": {
+      "title": "Shift",
+      "description": "A seller's shift.",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string" },
+        "seller_id": { "type": "string" },
+        "start_time": { "type": "string", "format": "date-time" },
+        "end_time": { "type": "string", "format": "date-time" },
+        "start_car_qty": { "type": "number" },
+        "end_car_qty": { "type": "number" },
+        "total_sales_amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "stocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "product_id": { "type": "string" },
+              "start_qty": { "type": "number" },
+              "end_qty": { "type": "number" },
+              "sold_qty": { "type": "number" }
+            },
+            "required": ["product_id", "start_qty", "sold_qty"]
+          }
+        }
+      },
+      "required": ["company_id", "seller_id", "start_time", "start_car_qty", "total_sales_amount", "status", "stocks"]
+    }
+  },
+  "firestore": {
+    "companies": {
+      "schema": "Company",
+      "description": "Stores company/tenant records."
+    },
+    "users": {
+      "schema": "User",
+      "description": "Stores user profiles linked to companies."
+    },
+    "products": {
+      "schema": "Product",
+      "description": "Stores products for all companies. Filtered by company_id."
+    },
+    "customers": {
+      "schema": "Customer",
+      "description": "Stores customers for all companies. Filtered by company_id."
+    },
+    "sales": {
+      "schema": "Sale",
+      "description": "Stores sales for all companies. Filtered by company_id."
+    },
+    "shifts": {
+      "schema": "Shift",
+      "description": "Stores shifts for all companies. Filtered by company_id."
+    }
+  }
+}

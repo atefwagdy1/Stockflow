@@ -1,0 +1,111 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function getUserData() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid)) ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data : null;
+    }
+    
+    function getUserCompanyId() {
+      let data = getUserData();
+      return data != null ? data.company_id : null;
+    }
+    
+    function getUserRole() {
+      let data = getUserData();
+      return data != null ? data.role : null;
+    }
+    
+    function isAppManager() {
+      return isAuthenticated() && getUserRole() == 'app_manager';
+    }
+    
+    function isGeneralManager() {
+      return isAuthenticated() && getUserRole() == 'general_manager';
+    }
+    
+    function isInventoryManager() {
+      return isAuthenticated() && getUserRole() == 'inventory_manager';
+    }
+    
+    function isSeller() {
+      return isAuthenticated() && getUserRole() == 'seller';
+    }
+    
+    function isCompanyMember(companyId) {
+      return isAuthenticated() && getUserCompanyId() == companyId;
+    }
+    
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+    
+    function isStringWithLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+    
+    // ===============================================================
+    // Rules
+    // ===============================================================
+    
+    match /companies/{companyId} {
+      allow read: if isCompanyMember(companyId) || isAppManager();
+      allow create: if isAuthenticated();
+      allow update: if isAppManager() || (isCompanyMember(companyId) && isGeneralManager());
+      allow delete: if false; // Soft delete only
+    }
+    
+    match /users/{userId} {
+      allow read: if (isAuthenticated() && (request.auth.uid == userId || isCompanyMember(resource.data.company_id) || isAppManager())) || resource.data.role == 'seller';
+      allow create: if isAuthenticated() && (
+        (request.auth.uid == userId && request.resource.data.role == 'general_manager') ||
+        isAppManager() || 
+        (isCompanyMember(request.resource.data.company_id) && isGeneralManager() && request.resource.data.role != 'app_manager')
+      );
+      allow update: if isAuthenticated() && (
+        isAppManager() || 
+        (isCompanyMember(resource.data.company_id) && isGeneralManager()) ||
+        (request.auth.uid == userId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'active']))
+      );
+      allow delete: if false;
+    }
+    
+    match /products/{productId} {
+      allow read: if isCompanyMember(resource.data.company_id) || isAppManager();
+      allow create: if isCompanyMember(request.resource.data.company_id) && (isGeneralManager() || isInventoryManager());
+      allow update: if isCompanyMember(resource.data.company_id) && (isGeneralManager() || isInventoryManager() || isSeller());
+      allow delete: if isCompanyMember(resource.data.company_id) && isGeneralManager();
+    }
+    
+    match /customers/{customerId} {
+      allow read: if isCompanyMember(resource.data.company_id) || isAppManager();
+      allow create: if isCompanyMember(request.resource.data.company_id);
+      allow update: if isCompanyMember(resource.data.company_id);
+      allow delete: if isCompanyMember(resource.data.company_id) && isGeneralManager();
+    }
+    
+    match /sales/{saleId} {
+      allow read: if isCompanyMember(resource.data.company_id) || isAppManager();
+      allow create: if isCompanyMember(request.resource.data.company_id);
+      allow update: if isCompanyMember(resource.data.company_id);
+      allow delete: if isCompanyMember(resource.data.company_id) && isGeneralManager();
+    }
+    
+    match /shifts/{shiftId} {
+      allow read: if isCompanyMember(resource.data.company_id) || isAppManager();
+      allow create: if isCompanyMember(request.resource.data.company_id);
+      allow update: if isCompanyMember(resource.data.company_id);
+      allow delete: if isCompanyMember(resource.data.company_id) && isGeneralManager();
+    }
+  }
+}

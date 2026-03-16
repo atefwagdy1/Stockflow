@@ -25,6 +25,15 @@ body {
   background-color: var(--color-dark-bg);
   color: #f9fafb;
   font-family: var(--font-sans);
+  direction: rtl;
+}
+
+[dir="ltr"] {
+  direction: ltr;
+}
+
+.chart-container {
+  direction: ltr !important;
 }
 
 @layer components {
