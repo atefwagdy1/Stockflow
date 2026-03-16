@@ -44,6 +44,9 @@ export default function POS({ user, onClose }: POSProps) {
   const [isWholesale, setIsWholesale] = useState(false);
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
   const [showRefillModal, setShowRefillModal] = useState(false);
+  const [showStockTransferModal, setShowStockTransferModal] = useState(false);
+  const [selectedTransferProduct, setSelectedTransferProduct] = useState<Product | null>(null);
+  const [transferQty, setTransferQty] = useState('1');
   const [customerName, setCustomerName] = useState('');
   const [paidAmount, setPaidAmount] = useState('');
   const [offlineQueueCount, setOfflineQueueCount] = useState(0);
@@ -138,9 +141,18 @@ export default function POS({ user, onClose }: POSProps) {
   };
 
   const addToCart = (product: Product) => {
+    if ((product.car_qty || 0) <= 0) {
+      alert('عذراً، هذا الصنف غير متوفر في العربية حالياً.');
+      return;
+    }
+
     setCart(prev => {
       const existing = prev.find(item => item.product.id === product.id);
       if (existing) {
+        if (existing.qty + 1 > (product.car_qty || 0)) {
+          alert('عذراً، لا يمكنك تجاوز الكمية المتوفرة في العربية.');
+          return prev;
+        }
         return prev.map(item => 
           item.product.id === product.id ? { ...item, qty: item.qty + 1 } : item
         );
@@ -156,7 +168,12 @@ export default function POS({ user, onClose }: POSProps) {
   const updateCartQty = (productId: string, delta: number) => {
     setCart(prev => prev.map(item => {
       if (item.product.id === productId) {
-        return { ...item, qty: Math.max(1, item.qty + delta) };
+        const newQty = Math.max(1, item.qty + delta);
+        if (newQty > (item.product.car_qty || 0)) {
+          alert('عذراً، لا يمكنك تجاوز الكمية المتوفرة في العربية.');
+          return item;
+        }
+        return { ...item, qty: newQty };
       }
       return item;
     }));
@@ -526,7 +543,19 @@ export default function POS({ user, onClose }: POSProps) {
                 <p className={cn("font-bold", isWholesale ? "text-purple-500" : "text-brand-500")}>
                   {isWholesale && product.wholesale_price != null ? product.wholesale_price : product.sell_price} ج.م
                 </p>
-                <p className="text-[10px] text-gray-500">المتاح: {product.car_qty || 0}</p>
+                <div className="flex flex-col items-end gap-1">
+                  <p className={cn(
+                    "text-[10px] font-medium",
+                    (product.car_qty || 0) <= (product.car_min || 3) ? "text-amber-500" : "text-gray-500"
+                  )}>
+                    المتاح: {product.car_qty || 0}
+                  </p>
+                  {(product.car_qty || 0) <= (product.car_min || 3) && (
+                    <span className="text-[9px] bg-amber-500/10 text-amber-500 px-1.5 py-0.5 rounded-full font-bold">
+                      تحتاج تعبئة
+                    </span>
+                  )}
+                </div>
               </div>
             </button>
           ))}
@@ -549,9 +578,22 @@ export default function POS({ user, onClose }: POSProps) {
                 <p className="font-bold">{product.name}</p>
                 <p className="text-xs text-gray-500">{product.category}</p>
               </div>
-              <div className="text-left">
-                <p className="text-lg font-bold text-brand-500">{product.car_qty || 0}</p>
-                <p className="text-[10px] text-gray-400 uppercase">قطعة</p>
+              <div className="flex items-center gap-4">
+                <button 
+                  onClick={() => {
+                    setSelectedTransferProduct(product);
+                    setTransferQty('1');
+                    setShowStockTransferModal(true);
+                  }}
+                  className="p-2 bg-brand-500/10 text-brand-500 rounded-lg hover:bg-brand-500/20 transition-colors"
+                  title="تحميل من المخزن"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <div className="text-left">
+                  <p className="text-lg font-bold text-brand-500">{product.car_qty || 0}</p>
+                  <p className="text-[10px] text-gray-400 uppercase">قطعة</p>
+                </div>
               </div>
             </div>
           ))}
@@ -713,6 +755,76 @@ export default function POS({ user, onClose }: POSProps) {
               className="w-full btn-primary py-4 text-xl font-bold flex items-center justify-center gap-2 shadow-xl shadow-brand-600/20 mt-6"
             >
               تأكيد الطلب
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Stock Transfer Modal */}
+      {showStockTransferModal && selectedTransferProduct && (
+        <div 
+          className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowStockTransferModal(false);
+          }}
+        >
+          <div className="w-full max-w-md glass-card p-8 space-y-6 text-right relative">
+            <button 
+              onClick={() => setShowStockTransferModal(false)} 
+              className="absolute top-4 left-4 p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <div className="text-center">
+              <h2 className="text-2xl font-bold">تحميل من المخزن</h2>
+              <p className="text-gray-400 mt-2">الصنف: {selectedTransferProduct.name}</p>
+              <p className="text-sm text-brand-500 mt-1">المتاح في المخزن: {selectedTransferProduct.warehouse_qty}</p>
+            </div>
+            
+            <div>
+              <label className="block text-sm font-medium text-gray-400 mb-2">الكمية المراد تحميلها</label>
+              <input
+                type="number"
+                value={transferQty}
+                onChange={(e) => setTransferQty(e.target.value)}
+                className="w-full bg-black/20 border border-white/10 rounded-xl px-4 py-3 text-white text-center focus:outline-none focus:border-brand-500 transition-colors text-xl font-bold"
+                min="1"
+                max={selectedTransferProduct.warehouse_qty}
+              />
+            </div>
+
+            <button 
+              onClick={async () => {
+                const qty = parseInt(transferQty);
+                if (isNaN(qty) || qty <= 0 || qty > (selectedTransferProduct.warehouse_qty || 0)) {
+                  alert('كمية غير صحيحة أو تتجاوز المتاح في المخزن');
+                  return;
+                }
+                
+                setIsProcessing(true);
+                try {
+                  const { error: updateError } = await supabase
+                    .from('products')
+                    .update({
+                      warehouse_qty: selectedTransferProduct.warehouse_qty - qty,
+                      car_qty: (selectedTransferProduct.car_qty || 0) + qty
+                    })
+                    .eq('id', selectedTransferProduct.id);
+                  
+                  if (updateError) throw updateError;
+                  
+                  alert('تم التحميل بنجاح');
+                  setShowStockTransferModal(false);
+                  fetchProducts();
+                } catch (error) {
+                  console.error('Error transferring stock:', error);
+                  alert('حدث خطأ أثناء التحميل');
+                }
+                setIsProcessing(false);
+              }}
+              className="w-full btn-primary py-4 text-xl font-bold flex items-center justify-center gap-2 shadow-xl shadow-brand-600/20 mt-6"
+            >
+              {isProcessing ? <Loader2 className="w-6 h-6 animate-spin" /> : 'تأكيد التحميل'}
             </button>
           </div>
         </div>

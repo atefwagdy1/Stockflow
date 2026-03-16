@@ -120,7 +120,8 @@ CREATE TABLE price_history (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   product_id UUID REFERENCES products(id) ON DELETE CASCADE NOT NULL,
   company_id UUID REFERENCES companies(id) ON DELETE CASCADE NOT NULL,
-  price NUMERIC NOT NULL,
+  old_price NUMERIC NOT NULL,
+  new_price NUMERIC NOT NULL,
   type TEXT NOT NULL CHECK (type IN ('buy', 'sell')),
   changed_at TIMESTAMPTZ DEFAULT NOW()
 );

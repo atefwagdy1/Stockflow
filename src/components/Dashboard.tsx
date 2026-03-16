@@ -43,10 +43,18 @@ export default function Dashboard({ session }: { session?: any }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof Product; direction: 'asc' | 'desc' } | null>(null);
 
-  const filteredProducts = products.filter(p => 
-    p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    p.category.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const [inventoryFilter, setInventoryFilter] = useState<'all' | 'low_warehouse' | 'low_car'>('all');
+
+  const filteredProducts = products.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                         p.category.toLowerCase().includes(searchTerm.toLowerCase());
+    
+    if (inventoryFilter === 'all') return matchesSearch;
+    if (inventoryFilter === 'low_warehouse') return matchesSearch && (p.warehouse_qty || 0) < (p.warehouse_min || 5);
+    if (inventoryFilter === 'low_car') return matchesSearch && (p.car_qty || 0) < (p.car_min || 3);
+    
+    return matchesSearch;
+  });
 
   const handleSort = (key: keyof Product) => {
     let direction: 'asc' | 'desc' = 'asc';
@@ -108,6 +116,23 @@ export default function Dashboard({ session }: { session?: any }) {
   const [stockAmount, setStockAmount] = useState('1');
   const [settleDebtCustomer, setSettleDebtCustomer] = useState<any>(null);
   const [settleAmount, setSettleAmount] = useState('');
+
+  const [showPriceHistoryProduct, setShowPriceHistoryProduct] = useState<Product | null>(null);
+  const [priceHistory, setPriceHistory] = useState<any[]>([]);
+
+  const fetchPriceHistory = async (productId: string) => {
+    try {
+      const { data, error } = await supabase
+        .from('price_history')
+        .select('*')
+        .eq('product_id', productId)
+        .order('changed_at', { ascending: false });
+      if (error) throw error;
+      setPriceHistory(data || []);
+    } catch (error) {
+      console.error('Error fetching price history:', error);
+    }
+  };
 
   const handleSettleDebt = async () => {
     if (!settleDebtCustomer) return;
@@ -289,6 +314,8 @@ export default function Dashboard({ session }: { session?: any }) {
     }
   };
 
+  const [editingPriceType, setEditingPriceType] = useState<'buy' | 'sell'>('sell');
+
   const handleSavePrice = async (productId: string) => {
     const newPrice = parseFloat(editingPriceValue);
     if (isNaN(newPrice) || newPrice < 0) {
@@ -301,7 +328,7 @@ export default function Dashboard({ session }: { session?: any }) {
     // Optimistic Update
     setProducts(prev => prev.map(p => {
       if (p.id === productId) {
-        return { ...p, sell_price: newPrice };
+        return { ...p, [editingPriceType === 'buy' ? 'buy_price' : 'sell_price']: newPrice };
       }
       return p;
     }));
@@ -313,15 +340,16 @@ export default function Dashboard({ session }: { session?: any }) {
     try {
       await supabase
         .from('products')
-        .update({ sell_price: newPrice })
+        .update({ [editingPriceType === 'buy' ? 'buy_price' : 'sell_price']: newPrice })
         .eq('id', productId);
 
       // Add to price history
       await supabase.from('price_history').insert({
         product_id: productId,
         company_id: product?.company_id || 'default',
-        price: newPrice,
-        type: 'sell',
+        old_price: (editingPriceType === 'buy' ? product?.buy_price : product?.sell_price) || 0,
+        new_price: newPrice,
+        type: editingPriceType,
         changed_at: new Date().toISOString()
       });
     } catch (error) {
@@ -464,6 +492,7 @@ export default function Dashboard({ session }: { session?: any }) {
   };
 
   const lowStockItems = products.filter(p => (p.warehouse_qty || 0) < (p.warehouse_min || 5));
+  const carLowStockItems = products.filter(p => (p.car_qty || 0) < (p.car_min || 3));
   const totalValue = products.reduce((acc, p) => acc + (p.buy_price * (p.warehouse_qty || 0)), 0);
 
   return (
@@ -495,8 +524,24 @@ export default function Dashboard({ session }: { session?: any }) {
               <button onClick={() => { setActiveTab('dashboard'); setShowSidebar(false); }} className="w-full">
                 <NavItem icon={<LayoutDashboard />} label="الكنترول" active={activeTab === 'dashboard'} />
               </button>
-              <button onClick={() => { setActiveTab('inventory'); setShowSidebar(false); }} className="w-full">
-                <NavItem icon={<Package />} label="المخزن" active={activeTab === 'inventory'} />
+              <button onClick={() => { setActiveTab('inventory'); setInventoryFilter('all'); setShowSidebar(false); }} className="w-full">
+                <NavItem icon={<Package />} label="المخزن" active={activeTab === 'inventory' && inventoryFilter === 'all'} />
+              </button>
+              <button onClick={() => { setActiveTab('inventory'); setInventoryFilter('low_warehouse'); setShowSidebar(false); }} className="w-full relative">
+                <NavItem icon={<AlertTriangle className="text-amber-500" />} label="نواقص المخزن" active={activeTab === 'inventory' && inventoryFilter === 'low_warehouse'} />
+                {lowStockItems.length > 0 && (
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 bg-amber-500 text-white text-xs font-bold px-2 py-0.5 rounded-full animate-pulse">
+                    {lowStockItems.length}
+                  </span>
+                )}
+              </button>
+              <button onClick={() => { setActiveTab('inventory'); setInventoryFilter('low_car'); setShowSidebar(false); }} className="w-full relative">
+                <NavItem icon={<Smartphone className="text-brand-500" />} label="نواقص العربية" active={activeTab === 'inventory' && inventoryFilter === 'low_car'} />
+                {carLowStockItems.length > 0 && (
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 bg-brand-500 text-white text-xs font-bold px-2 py-0.5 rounded-full animate-pulse">
+                    {carLowStockItems.length}
+                  </span>
+                )}
               </button>
               <button onClick={() => { setActiveTab('sales'); setShowSidebar(false); }} className="w-full">
                 <NavItem icon={<ShoppingCart />} label="المبيعات" active={activeTab === 'sales'} />
@@ -964,24 +1009,56 @@ export default function Dashboard({ session }: { session?: any }) {
                   />
                   <StatCard 
                     icon={<AlertTriangle className="text-amber-500" />} 
-                    label="نواقص" 
+                    label="نواقص المخزن" 
                     value={lowStockItems.length} 
                     trend="أصناف تحت حد الطلب"
                     warning={lowStockItems.length > 0}
                   />
                   <StatCard 
-                    icon={<ShoppingCart className="text-purple-500" />} 
-                    label="مبيعات اليوم" 
-                    value="24" 
-                    trend="+5 منذ الصباح"
+                    icon={<Smartphone className="text-brand-500" />} 
+                    label="نواقص العربية" 
+                    value={carLowStockItems.length} 
+                    trend="أصناف تحتاج تعبئة"
+                    warning={carLowStockItems.length > 0}
                   />
                 </div>
 
                 {/* Inventory Table */}
                 <div className="glass-card overflow-hidden">
-                  <div className="p-6 border-b border-dark-border flex justify-between items-center">
-                    <h3 className="text-lg font-semibold">إدارة المخزن</h3>
-                    <div className="flex items-center gap-4">
+                  <div className="p-6 border-b border-dark-border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-lg font-semibold">إدارة المخزن</h3>
+                      <div className="flex bg-white/5 rounded-lg p-1 border border-white/10 mr-4">
+                        <button
+                          onClick={() => setInventoryFilter('all')}
+                          className={cn(
+                            "px-3 py-1 rounded-md text-xs font-medium transition-all",
+                            inventoryFilter === 'all' ? "bg-brand-500 text-white" : "text-gray-400 hover:text-white"
+                          )}
+                        >
+                          الكل
+                        </button>
+                        <button
+                          onClick={() => setInventoryFilter('low_warehouse')}
+                          className={cn(
+                            "px-3 py-1 rounded-md text-xs font-medium transition-all",
+                            inventoryFilter === 'low_warehouse' ? "bg-amber-500 text-white" : "text-gray-400 hover:text-white"
+                          )}
+                        >
+                          نواقص المخزن
+                        </button>
+                        <button
+                          onClick={() => setInventoryFilter('low_car')}
+                          className={cn(
+                            "px-3 py-1 rounded-md text-xs font-medium transition-all",
+                            inventoryFilter === 'low_car' ? "bg-brand-500 text-white" : "text-gray-400 hover:text-white"
+                          )}
+                        >
+                          نواقص العربية
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-4 w-full sm:w-auto">
                       <CSVImport type="product" onImport={handleProductImport} />
                       <div className="relative">
                         <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-gray-500" />
@@ -1057,18 +1134,31 @@ export default function Dashboard({ session }: { session?: any }) {
                                     </button>
                                   </div>
                                 ) : (
-                                  <div 
-                                    className="flex items-center gap-2 group cursor-pointer" 
-                                    onClick={() => {
-                                      setEditingPriceId(product.id);
-                                      setEditingPriceValue(product.sell_price.toString());
-                                    }}
-                                  >
-                                    <div className="text-sm">{product.sell_price} ج.م</div>
-                                    <Edit2 className="w-3 h-3 text-gray-500 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                  <div className="space-y-1">
+                                    <div 
+                                      className="flex items-center gap-2 group cursor-pointer" 
+                                      onClick={() => {
+                                        setEditingPriceId(product.id);
+                                        setEditingPriceValue(product.sell_price.toString());
+                                        setEditingPriceType('sell');
+                                      }}
+                                    >
+                                      <span className="font-bold text-brand-500">{product.sell_price} ج.م</span>
+                                      <Edit2 className="w-3 h-3 text-gray-500 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                    </div>
+                                    <div 
+                                      className="flex items-center gap-2 group cursor-pointer" 
+                                      onClick={() => {
+                                        setEditingPriceId(product.id);
+                                        setEditingPriceValue(product.buy_price.toString());
+                                        setEditingPriceType('buy');
+                                      }}
+                                    >
+                                      <span className="text-xs text-gray-500">التكلفة: {product.buy_price} ج.م</span>
+                                      <Edit2 className="w-2.5 h-2.5 text-gray-600 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                    </div>
                                   </div>
                                 )}
-                                <div className="text-xs text-gray-500 mt-1">التكلفة: {product.buy_price} ج.م</div>
                               </td>
                               <td className="px-6 py-4">
                                 <div className="text-sm text-purple-400">{product.wholesale_price ? `${product.wholesale_price} ج.م` : 'غير محدد'}</div>
@@ -1088,9 +1178,19 @@ export default function Dashboard({ session }: { session?: any }) {
                               </td>
                               <td className="px-6 py-4">
                                 <div className="flex items-center gap-2">
-                                  <span className="font-bold text-brand-500">
+                                  <span className={cn(
+                                    "font-bold",
+                                    (product.car_qty || 0) < (product.car_min || 3) 
+                                      ? "text-amber-500" 
+                                      : "text-brand-500"
+                                  )}>
                                     {product.car_qty || 0}
                                   </span>
+                                  {(product.car_qty || 0) < (product.car_min || 3) && (
+                                    <span className="text-[10px] bg-amber-500/10 text-amber-500 px-1.5 py-0.5 rounded-full">
+                                      تحتاج تعبئة
+                                    </span>
+                                  )}
                                   <span className="text-xs text-gray-500">/ {product.unit}</span>
                                 </div>
                               </td>
@@ -1117,6 +1217,16 @@ export default function Dashboard({ session }: { session?: any }) {
                                       >
                                         <Plus className="w-4 h-4" />
                                       </button>
+                                      <button 
+                                        onClick={() => {
+                                          setShowPriceHistoryProduct(product);
+                                          fetchPriceHistory(product.id);
+                                        }}
+                                        className="p-1.5 hover:bg-white/10 text-gray-400 hover:text-white rounded-md transition-colors"
+                                        title="سجل الأسعار"
+                                      >
+                                        <History className="w-4 h-4" />
+                                      </button>
                                       {user?.user_metadata?.role === 'general_manager' && (
                                         <button 
                                           onClick={() => updateStock(product.id, product.warehouse_qty || 0, -1, 'warehouse')}
@@ -1141,6 +1251,74 @@ export default function Dashboard({ session }: { session?: any }) {
           </>
         )}
       </main>
+
+      {/* Price History Modal */}
+      {showPriceHistoryProduct && (
+        <div 
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowPriceHistoryProduct(null);
+          }}
+        >
+          <div className="w-full max-w-2xl glass-card p-8 relative">
+            <button 
+              onClick={() => setShowPriceHistoryProduct(null)}
+              className="absolute top-4 left-4 p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <h3 className="text-xl font-bold text-center mb-6">سجل تغيير الأسعار: {showPriceHistoryProduct.name}</h3>
+            
+            <div className="overflow-hidden rounded-xl border border-white/10">
+              <table className="w-full text-right">
+                <thead>
+                  <tr className="bg-white/5 text-gray-400 text-xs uppercase tracking-wider">
+                    <th className="px-6 py-3 font-medium">التاريخ</th>
+                    <th className="px-6 py-3 font-medium">النوع</th>
+                    <th className="px-6 py-3 font-medium">السعر القديم</th>
+                    <th className="px-6 py-3 font-medium">السعر الجديد</th>
+                    <th className="px-6 py-3 font-medium">الفرق</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {priceHistory.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-6 py-8 text-center text-gray-500">لا يوجد سجل تغيير أسعار لهذا الصنف.</td>
+                    </tr>
+                  ) : (
+                    priceHistory.map((history, idx) => {
+                      const diff = history.new_price - history.old_price;
+                      return (
+                        <tr key={idx} className="hover:bg-white/5 transition-colors">
+                          <td className="px-6 py-4 text-sm text-gray-400">{new Date(history.changed_at).toLocaleString('ar-EG')}</td>
+                          <td className="px-6 py-4 text-sm">
+                            <span className={cn(
+                              "px-2 py-0.5 rounded-full text-[10px] font-bold",
+                              history.type === 'buy' ? "bg-blue-500/10 text-blue-500" : "bg-purple-500/10 text-purple-500"
+                            )}>
+                              {history.type === 'buy' ? 'شراء' : 'بيع'}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4 text-sm">{history.old_price.toLocaleString()} ج.م</td>
+                          <td className="px-6 py-4 text-sm font-bold text-white">{history.new_price.toLocaleString()} ج.م</td>
+                          <td className="px-6 py-4 text-sm">
+                            <span className={cn(
+                              "font-bold",
+                              diff > 0 ? "text-emerald-500" : diff < 0 ? "text-red-500" : "text-gray-500"
+                            )}>
+                              {diff > 0 ? '+' : ''}{diff.toLocaleString()} ج.م
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Settle Debt Modal */}
       {settleDebtCustomer && (
@@ -1205,6 +1383,7 @@ export default function Dashboard({ session }: { session?: any }) {
               <div className="text-center mb-4">
                 <p className="text-gray-400">الصنف: <span className="text-white font-bold">{loadCarProduct.name}</span></p>
                 <p className="text-gray-400">الرصيد المتاح في المخزن: <span className="text-brand-500 font-bold">{loadCarProduct.warehouse_qty || 0}</span></p>
+                <p className="text-gray-400">الرصيد الحالي في العربية: <span className="text-amber-500 font-bold">{loadCarProduct.car_qty || 0}</span> <span className="text-xs">(حد الطلب: {loadCarProduct.car_min || 3})</span></p>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-400 mb-2">الكمية المراد تحميلها</label>
@@ -1312,6 +1491,8 @@ export default function Dashboard({ session }: { session?: any }) {
                 wholesale_price: Number(formData.get('wholesale_price')) || null,
                 warehouse_qty: Number(formData.get('warehouse_qty')),
                 warehouse_min: Number(formData.get('warehouse_min')),
+                car_qty: Number(formData.get('car_qty')),
+                car_min: Number(formData.get('car_min')),
                 unit: formData.get('unit') as string,
                 barcode: formData.get('barcode') as string,
                 company_id: user?.user_metadata?.company_id || 'default',
@@ -1357,12 +1538,22 @@ export default function Dashboard({ session }: { session?: any }) {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-400 mb-2 text-right">الرصيد الافتتاحي</label>
+                  <label className="block text-sm font-medium text-gray-400 mb-2 text-right">الرصيد الافتتاحي (مخزن)</label>
                   <input required name="warehouse_qty" type="number" className="w-full bg-black/20 border border-white/10 rounded-xl px-4 py-2 text-white text-right focus:outline-none focus:border-brand-500" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-400 mb-2 text-right">حد النواقص</label>
+                  <label className="block text-sm font-medium text-gray-400 mb-2 text-right">حد نواقص المخزن</label>
                   <input required name="warehouse_min" type="number" className="w-full bg-black/20 border border-white/10 rounded-xl px-4 py-2 text-white text-right focus:outline-none focus:border-brand-500" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-400 mb-2 text-right">الرصيد الافتتاحي (عربية)</label>
+                  <input required name="car_qty" type="number" defaultValue="0" className="w-full bg-black/20 border border-white/10 rounded-xl px-4 py-2 text-white text-right focus:outline-none focus:border-brand-500" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-400 mb-2 text-right">حد نواقص العربية</label>
+                  <input required name="car_min" type="number" defaultValue="3" className="w-full bg-black/20 border border-white/10 rounded-xl px-4 py-2 text-white text-right focus:outline-none focus:border-brand-500" />
                 </div>
               </div>
               <div>
