@@ -51,6 +51,8 @@ export default function POS({ user, onClose }: POSProps) {
   const [paidAmount, setPaidAmount] = useState('');
   const [offlineQueueCount, setOfflineQueueCount] = useState(0);
 
+  const [isPartialPayment, setIsPartialPayment] = useState(false);
+
   useEffect(() => {
     fetchProducts();
     checkActiveShift();
@@ -59,6 +61,21 @@ export default function POS({ user, onClose }: POSProps) {
     const pendingSales = JSON.parse(localStorage.getItem("pending_sales") || "[]");
     setOfflineQueueCount(pendingSales.length);
   }, []);
+
+  useEffect(() => {
+    const savedCart = localStorage.getItem('active_cart');
+    if (savedCart) {
+      try {
+        setCart(JSON.parse(savedCart));
+      } catch (e) {
+        console.error("Failed to restore cart", e);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('active_cart', JSON.stringify(cart));
+  }, [cart]);
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -109,12 +126,13 @@ export default function POS({ user, onClose }: POSProps) {
     }
   };
 
+  // --- Data Handlers (Separated for Cursor Migration) ---
   const startShift = async () => {
     setIsProcessing(true);
-    
     const totalQty = Object.values(initialStockCheck).reduce((a: number, b: number) => a + b, 0);
     
     try {
+      const companyId = user?.user_metadata?.company_id || 'default';
       const newShift = {
         seller_id: user.uid || user.id,
         start_time: new Date().toISOString(),
@@ -122,7 +140,7 @@ export default function POS({ user, onClose }: POSProps) {
         status: 'active',
         total_sales_amount: 0,
         total_sold_qty: 0,
-        company_id: user?.user_metadata?.company_id || 'default'
+        company_id: companyId
       };
       const { data, error } = await supabase
         .from('shifts')
@@ -136,59 +154,59 @@ export default function POS({ user, onClose }: POSProps) {
       setShowShiftModal(false);
     } catch (error) {
       console.error('Error starting shift:', error);
+      alert('حدث خطأ أثناء بدء الوردية');
+    } finally {
+      setIsProcessing(false);
     }
-    setIsProcessing(false);
   };
 
-  const addToCart = (product: Product) => {
-    if ((product.car_qty || 0) <= 0) {
-      alert('عذراً، هذا الصنف غير متوفر في العربية حالياً.');
-      return;
+  const endShift = async () => {
+    if (!activeShift) return;
+    setIsProcessing(true);
+
+    const totalEndQty = Object.values(endStockCheck).reduce((a: number, b: number) => a + b, 0);
+    const expectedEndQty = products.reduce((acc, p) => acc + (p.car_qty || 0), 0);
+
+    try {
+      const { error } = await supabase
+        .from('shifts')
+        .update({
+          end_time: new Date().toISOString(),
+          end_car_qty: totalEndQty,
+          expected_end_qty: expectedEndQty,
+          status: 'completed'
+        })
+        .eq('id', activeShift.id);
+        
+      if (error) throw error;
+
+      // Success: Clear state and close modal
+      setActiveShift(null);
+      setEndStockCheck({});
+      setShowEndShiftModal(false);
+      onClose();
+      alert('تم إنهاء الوردية بنجاح');
+    } catch (error) {
+      console.error('Error ending shift:', error);
+      alert('حدث خطأ أثناء إنهاء الوردية');
+    } finally {
+      setIsProcessing(false);
     }
-
-    setCart(prev => {
-      const existing = prev.find(item => item.product.id === product.id);
-      if (existing) {
-        if (existing.qty + 1 > (product.car_qty || 0)) {
-          alert('عذراً، لا يمكنك تجاوز الكمية المتوفرة في العربية.');
-          return prev;
-        }
-        return prev.map(item => 
-          item.product.id === product.id ? { ...item, qty: item.qty + 1 } : item
-        );
-      }
-      return [...prev, { product, qty: 1 }];
-    });
   };
-
-  const removeFromCart = (productId: string) => {
-    setCart(prev => prev.filter(item => item.product.id !== productId));
-  };
-
-  const updateCartQty = (productId: string, delta: number) => {
-    setCart(prev => prev.map(item => {
-      if (item.product.id === productId) {
-        const newQty = Math.max(1, item.qty + delta);
-        if (newQty > (item.product.car_qty || 0)) {
-          alert('عذراً، لا يمكنك تجاوز الكمية المتوفرة في العربية.');
-          return item;
-        }
-        return { ...item, qty: newQty };
-      }
-      return item;
-    }));
-  };
-
-  const totalAmount = cart.reduce((acc, item) => {
-    const price = isWholesale && item.product.wholesale_price != null ? item.product.wholesale_price : item.product.sell_price;
-    return acc + (price * item.qty);
-  }, 0);
 
   const processSale = async () => {
-    if (cart.length === 0 || !activeShift) return;
+    if (cart.length === 0 || !activeShift) {
+      alert('السلة فارغة أو لا توجد وردية نشطة');
+      return;
+    }
     
-    const paid = parseFloat(paidAmount) || 0;
+    const paid = isPartialPayment ? (parseFloat(paidAmount) || 0) : totalAmount;
     const remaining = Math.max(0, totalAmount - paid);
+
+    if (isPartialPayment && paid > totalAmount) {
+      alert('المبلغ المدفوع لا يمكن أن يكون أكبر من الإجمالي');
+      return;
+    }
 
     if (remaining > 0 && !customerName.trim()) {
       alert('يجب إدخال اسم العميل في حالة الدفع الآجل');
@@ -248,7 +266,7 @@ export default function POS({ user, onClose }: POSProps) {
       paid_amount: paid,
       remaining_amount: remaining,
       payment_method: 'cash',
-      status: remaining > 0 ? 'debt' : 'completed',
+      status: remaining > 0 ? 'partial' : 'completed',
       created_at: new Date().toISOString()
     };
 
@@ -300,11 +318,12 @@ export default function POS({ user, onClose }: POSProps) {
     // Generate Invoice
     generateInvoice(saleData, itemsData, cart);
 
+    // Success: Clear state and close modal
     setCart([]);
     setCustomerName('');
     setPaidAmount('');
     setShowCheckoutModal(false);
-    setIsProcessing(false);
+    localStorage.removeItem('active_cart');
     fetchProducts();
     
     // Update active shift total sales
@@ -328,34 +347,121 @@ export default function POS({ user, onClose }: POSProps) {
         console.error(e);
       }
     }
-  };
-
-  const endShift = async () => {
-    if (!activeShift) return;
-    setIsProcessing(true);
-
-    const totalEndQty = Object.values(endStockCheck).reduce((a: number, b: number) => a + b, 0);
-    const expectedEndQty = products.reduce((acc, p) => acc + (p.car_qty || 0), 0);
-
-    try {
-      await supabase
-        .from('shifts')
-        .update({
-          end_time: new Date().toISOString(),
-          end_car_qty: totalEndQty,
-          expected_end_qty: expectedEndQty,
-          status: 'completed'
-        })
-        .eq('id', activeShift.id);
-        
-      setActiveShift(null);
-      setShowEndShiftModal(false);
-      onClose();
-    } catch (error) {
-      console.error('Error ending shift:', error);
-    }
     setIsProcessing(false);
   };
+
+  const submitRefill = async () => {
+    setIsProcessing(true);
+    try {
+      const companyId = user?.user_metadata?.company_id || 'default';
+      const { error } = await supabase
+        .from('refill_requests')
+        .insert({
+          seller_id: user.uid || user.id,
+          seller_name: user?.user_metadata?.name || user.email,
+          company_id: companyId,
+          status: 'pending',
+          created_at: new Date().toISOString(),
+        });
+      if (error) throw error;
+      
+      // Success: Close modal
+      setShowRefillModal(false);
+      alert('تم إرسال طلب التعبئة بنجاح!');
+    } catch (error) {
+      console.error('Error sending refill request:', error);
+      alert('حدث خطأ أثناء إرسال الطلب');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const submitStockTransfer = async () => {
+    if (!selectedTransferProduct) return;
+    const qty = parseInt(transferQty);
+    
+    // Validation
+    if (isNaN(qty) || qty <= 0) {
+      alert('يرجى إدخال كمية صحيحة');
+      return;
+    }
+    
+    if (qty > (selectedTransferProduct.warehouse_qty || 0)) {
+      alert('الكمية تتجاوز المتاح في المخزن');
+      return;
+    }
+    
+    setIsProcessing(true);
+    try {
+      const { error: updateError } = await supabase
+        .from('products')
+        .update({
+          warehouse_qty: selectedTransferProduct.warehouse_qty - qty,
+          car_qty: (selectedTransferProduct.car_qty || 0) + qty
+        })
+        .eq('id', selectedTransferProduct.id);
+      
+      if (updateError) throw updateError;
+      
+      // Success: Clear state and close modal
+      setTransferQty('1');
+      setSelectedTransferProduct(null);
+      setShowStockTransferModal(false);
+      fetchProducts();
+      alert('تم التحميل بنجاح');
+    } catch (error) {
+      console.error('Error transferring stock:', error);
+      alert('حدث خطأ أثناء التحميل');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+  // --- End Data Handlers ---
+
+  const addToCart = (product: Product) => {
+    if ((product.car_qty || 0) <= 0) {
+      alert('عذراً، هذا الصنف غير متوفر في العربية حالياً.');
+      return;
+    }
+
+    setCart(prev => {
+      const existing = prev.find(item => item.product.id === product.id);
+      if (existing) {
+        if (existing.qty + 1 > (product.car_qty || 0)) {
+          alert('عذراً، لا يمكنك تجاوز الكمية المتوفرة في العربية.');
+          return prev;
+        }
+        return prev.map(item => 
+          item.product.id === product.id ? { ...item, qty: item.qty + 1 } : item
+        );
+      }
+      return [...prev, { product, qty: 1 }];
+    });
+  };
+
+  const removeFromCart = (productId: string) => {
+    setCart(prev => prev.filter(item => item.product.id !== productId));
+  };
+
+  const updateCartQty = (productId: string, delta: number) => {
+    setCart(prev => prev.map(item => {
+      if (item.product.id === productId) {
+        const newQty = Math.max(1, item.qty + delta);
+        if (newQty > (item.product.car_qty || 0)) {
+          alert('عذراً، لا يمكنك تجاوز الكمية المتوفرة في العربية.');
+          return item;
+        }
+        return { ...item, qty: newQty };
+      }
+      return item;
+    }));
+  };
+
+  const totalAmount = cart.reduce((acc, item) => {
+    const price = isWholesale && item.product.wholesale_price != null ? item.product.wholesale_price : item.product.sell_price;
+    return acc + (price * item.qty);
+  }, 0);
+
 
   const saveOffline = (sale: any) => {
     const pending = JSON.parse(localStorage.getItem('pending_sales') || '[]');
@@ -734,29 +840,10 @@ export default function POS({ user, onClose }: POSProps) {
               <p className="text-gray-400 mt-2">سيتم إرسال طلب للمخزن لتعبئة سيارتك.</p>
             </div>
             <button 
-              onClick={async () => {
-                try {
-                  const companyId = user?.user_metadata?.company_id || 'default';
-                  const { error } = await supabase
-                    .from('refill_requests')
-                    .insert({
-                      seller_id: user.uid || user.id,
-                      seller_name: user?.user_metadata?.name || user.email,
-                      company_id: companyId,
-                      status: 'pending',
-                      created_at: new Date().toISOString(),
-                    });
-                  if (error) throw error;
-                  alert('تم إرسال طلب التعبئة بنجاح!');
-                  setShowRefillModal(false);
-                } catch (error) {
-                  console.error('Error sending refill request:', error);
-                  alert('حدث خطأ أثناء إرسال الطلب');
-                }
-              }}
+              onClick={submitRefill}
               className="w-full btn-primary py-4 text-xl font-bold flex items-center justify-center gap-2 shadow-xl shadow-brand-600/20 mt-6"
             >
-              تأكيد الطلب
+              {isProcessing ? <Loader2 className="w-6 h-6 animate-spin" /> : 'تأكيد الطلب'}
             </button>
           </div>
         </div>
@@ -796,34 +883,7 @@ export default function POS({ user, onClose }: POSProps) {
             </div>
 
             <button 
-              onClick={async () => {
-                const qty = parseInt(transferQty);
-                if (isNaN(qty) || qty <= 0 || qty > (selectedTransferProduct.warehouse_qty || 0)) {
-                  alert('كمية غير صحيحة أو تتجاوز المتاح في المخزن');
-                  return;
-                }
-                
-                setIsProcessing(true);
-                try {
-                  const { error: updateError } = await supabase
-                    .from('products')
-                    .update({
-                      warehouse_qty: selectedTransferProduct.warehouse_qty - qty,
-                      car_qty: (selectedTransferProduct.car_qty || 0) + qty
-                    })
-                    .eq('id', selectedTransferProduct.id);
-                  
-                  if (updateError) throw updateError;
-                  
-                  alert('تم التحميل بنجاح');
-                  setShowStockTransferModal(false);
-                  fetchProducts();
-                } catch (error) {
-                  console.error('Error transferring stock:', error);
-                  alert('حدث خطأ أثناء التحميل');
-                }
-                setIsProcessing(false);
-              }}
+              onClick={submitStockTransfer}
               className="w-full btn-primary py-4 text-xl font-bold flex items-center justify-center gap-2 shadow-xl shadow-brand-600/20 mt-6"
             >
               {isProcessing ? <Loader2 className="w-6 h-6 animate-spin" /> : 'تأكيد التحميل'}
@@ -857,6 +917,25 @@ export default function POS({ user, onClose }: POSProps) {
                 <span className="text-2xl font-bold text-brand-500">{totalAmount.toLocaleString()} ج.م</span>
               </div>
 
+              <div className="flex items-center justify-between p-4 bg-white/5 rounded-xl border border-white/10">
+                <span className="text-sm font-medium text-gray-300">دفع جزئي (آجل)</span>
+                <button 
+                  onClick={() => {
+                    setIsPartialPayment(!isPartialPayment);
+                    if (!isPartialPayment) setPaidAmount('');
+                  }}
+                  className={cn(
+                    "w-12 h-6 rounded-full transition-all relative",
+                    isPartialPayment ? "bg-brand-500" : "bg-gray-600"
+                  )}
+                >
+                  <div className={cn(
+                    "absolute top-1 w-4 h-4 bg-white rounded-full transition-all",
+                    isPartialPayment ? "left-7" : "left-1"
+                  )} />
+                </button>
+              </div>
+
               <div>
                 <label className="block text-sm font-medium text-gray-400 mb-2">اسم العميل (اختياري)</label>
                 <div className="relative">
@@ -871,19 +950,25 @@ export default function POS({ user, onClose }: POSProps) {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-400 mb-2">المبلغ المدفوع (ج.م)</label>
-                <input
-                  type="number"
-                  value={paidAmount}
-                  onChange={(e) => setPaidAmount(e.target.value)}
-                  className="w-full bg-black/20 border border-white/10 rounded-xl px-4 py-3 text-white text-left focus:outline-none focus:border-brand-500 transition-colors text-xl font-bold"
-                  placeholder="0"
-                  dir="ltr"
-                />
-              </div>
+              {isPartialPayment && (
+                <div className="animate-in slide-in-from-top-2 duration-200">
+                  <label className="block text-sm font-medium text-gray-400 mb-2">المبلغ المدفوع الآن (ج.م)</label>
+                  <input
+                    type="number"
+                    value={paidAmount}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (parseFloat(val) > totalAmount) return;
+                      setPaidAmount(val);
+                    }}
+                    className="w-full bg-black/20 border border-white/10 rounded-xl px-4 py-3 text-white text-left focus:outline-none focus:border-brand-500 transition-colors text-xl font-bold"
+                    placeholder="0"
+                    dir="ltr"
+                  />
+                </div>
+              )}
 
-              {parseFloat(paidAmount) < totalAmount && (
+              {isPartialPayment && parseFloat(paidAmount) < totalAmount && (
                 <div className="p-4 bg-amber-500/10 border border-amber-500/20 rounded-xl flex justify-between items-center">
                   <span className="text-amber-200">المتبقي (آجل)</span>
                   <span className="text-xl font-bold text-amber-500">

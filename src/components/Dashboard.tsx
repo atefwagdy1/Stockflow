@@ -119,6 +119,7 @@ export default function Dashboard({ session }: { session?: any }) {
   const [showSidebar, setShowSidebar] = useState(false);
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
   const [editingPriceValue, setEditingPriceValue] = useState<string>('');
+  const [editingPriceType, setEditingPriceType] = useState<'buy' | 'sell'>('sell');
   const [sellerToDelete, setSellerToDelete] = useState<any>(null);
   const [saleToDelete, setSaleToDelete] = useState<any>(null);
   const [showAddSellerModal, setShowAddSellerModal] = useState(false);
@@ -129,140 +130,10 @@ export default function Dashboard({ session }: { session?: any }) {
   const [settleDebtCustomer, setSettleDebtCustomer] = useState<any>(null);
   const [settleAmount, setSettleAmount] = useState('');
 
-  const [showPriceHistoryProduct, setShowPriceHistoryProduct] = useState<Product | null>(null);
+  const [selectedProductDetails, setSelectedProductDetails] = useState<Product | null>(null);
   const [priceHistory, setPriceHistory] = useState<any[]>([]);
 
-  const fetchPriceHistory = async (productId: string) => {
-    try {
-      const { data, error } = await supabase
-        .from('price_history')
-        .select('*')
-        .eq('product_id', productId)
-        .order('changed_at', { ascending: false });
-      if (error) throw error;
-      setPriceHistory(data || []);
-    } catch (error) {
-      console.error('Error fetching price history:', error);
-    }
-  };
-
-  const handleSettleDebt = async () => {
-    if (!settleDebtCustomer) return;
-    const amount = parseFloat(settleAmount);
-    if (isNaN(amount) || amount <= 0 || amount > settleDebtCustomer.total_debt) {
-      alert('مبلغ غير صحيح أو يتجاوز إجمالي الدين');
-      return;
-    }
-    
-    let remainingToSettle = amount;
-    // Sort sales by oldest first
-    const customerSales = [...settleDebtCustomer.sales].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-    
-    try {
-      for (const sale of customerSales) {
-        if (remainingToSettle <= 0) break;
-        
-        const amountToPayForSale = Math.min(remainingToSettle, sale.remaining_amount);
-        const newRemaining = sale.remaining_amount - amountToPayForSale;
-        const newPaid = sale.paid_amount + amountToPayForSale;
-        
-        await supabase
-          .from('sales')
-          .update({
-            paid_amount: newPaid,
-            remaining_amount: newRemaining,
-            status: newRemaining === 0 ? 'completed' : 'debt'
-          })
-          .eq('id', sale.id);
-        
-        remainingToSettle -= amountToPayForSale;
-      }
-      
-      setSettleDebtCustomer(null);
-      setSettleAmount('');
-      fetchSales();
-    } catch (e) {
-      console.error('Error settling debt:', e);
-    }
-  };
-
-  const handleProductImport = async (importedProducts: any[]) => {
-    setLoading(true);
-    const companyId = user?.user_metadata?.company_id;
-    if (!companyId) {
-      alert('خطأ: لم يتم العثور على معرف الشركة.');
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const productsToInsert = importedProducts.map(product => ({
-        ...product,
-        company_id: companyId,
-        created_at: new Date().toISOString(),
-      }));
-      
-      await supabase.from('products').insert(productsToInsert);
-      
-      alert('تم استيراد الأصناف بنجاح!');
-      fetchProducts();
-    } catch (error) {
-      console.error('Error importing products:', error);
-      alert('حدث خطأ أثناء استيراد الأصناف.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const isSeller = session?.isSeller || user?.user_metadata?.role === 'seller';
-
-  const fetchRefillRequests = async () => {
-    try {
-      const companyId = user?.user_metadata?.company_id || 'default';
-      const { data, error } = await supabase
-        .from('refill_requests')
-        .select('*')
-        .eq('company_id', companyId)
-        .order('created_at', { ascending: false });
-        
-      if (error) throw error;
-      setRefillRequests(data || []);
-    } catch (error) {
-      console.error('Error fetching refill requests:', error);
-    }
-  };
-
-  useEffect(() => {
-    fetchUser();
-    fetchProducts();
-    fetchShifts();
-    fetchSellers();
-    fetchSales();
-    fetchRefillRequests();
-
-    // Subscribe to real-time updates for products
-    const companyId = user?.user_metadata?.company_id || 'default';
-    
-    const productsSubscription = supabase
-      .channel('products_changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'products', filter: `company_id=eq.${companyId}` }, () => {
-        fetchProducts();
-      })
-      .subscribe();
-
-    const requestsSubscription = supabase
-      .channel('requests_changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'refill_requests', filter: `company_id=eq.${companyId}` }, () => {
-        fetchRefillRequests();
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(productsSubscription);
-      supabase.removeChannel(requestsSubscription);
-    };
-  }, []);
-
+  // --- Data Fetchers ---
   const fetchUser = async () => {
     if (session?.user) {
       setUser(session.user);
@@ -298,75 +169,17 @@ export default function Dashboard({ session }: { session?: any }) {
     setLoading(false);
   };
 
-  const updateStock = async (productId: string, currentQty: number, delta: number, context: 'warehouse' | 'car') => {
-    const newQty = Math.max(0, currentQty + delta);
-    
-    // Optimistic Update
-    setProducts(prev => prev.map(p => {
-      if (p.id === productId) {
-        return {
-          ...p,
-          [context === 'warehouse' ? 'warehouse_qty' : 'car_qty']: newQty
-        };
-      }
-      return p;
-    }));
-
-    // If in demo mode (mock session), we just keep the optimistic update
-    if (user?.uid === 'demo-user-id' || user?.id === 'demo-user-id') return;
-
+  const fetchPriceHistory = async (productId: string) => {
     try {
-      await supabase
-        .from('products')
-        .update({ [context === 'warehouse' ? 'warehouse_qty' : 'car_qty']: newQty })
-        .eq('id', productId);
+      const { data, error } = await supabase
+        .from('price_history')
+        .select('*')
+        .eq('product_id', productId)
+        .order('changed_at', { ascending: false });
+      if (error) throw error;
+      setPriceHistory(data || []);
     } catch (error) {
-      console.error('Error updating stock:', error);
-      fetchProducts();
-    }
-  };
-
-  const [editingPriceType, setEditingPriceType] = useState<'buy' | 'sell'>('sell');
-
-  const handleSavePrice = async (productId: string) => {
-    const newPrice = parseFloat(editingPriceValue);
-    if (isNaN(newPrice) || newPrice < 0) {
-      setEditingPriceId(null);
-      return;
-    }
-
-    const product = products.find(p => p.id === productId);
-
-    // Optimistic Update
-    setProducts(prev => prev.map(p => {
-      if (p.id === productId) {
-        return { ...p, [editingPriceType === 'buy' ? 'buy_price' : 'sell_price']: newPrice };
-      }
-      return p;
-    }));
-
-    setEditingPriceId(null);
-
-    if (user?.uid === 'demo-user-id' || user?.id === 'demo-user-id') return;
-    
-    try {
-      await supabase
-        .from('products')
-        .update({ [editingPriceType === 'buy' ? 'buy_price' : 'sell_price']: newPrice })
-        .eq('id', productId);
-
-      // Add to price history
-      await supabase.from('price_history').insert({
-        product_id: productId,
-        company_id: product?.company_id || 'default',
-        old_price: (editingPriceType === 'buy' ? product?.buy_price : product?.sell_price) || 0,
-        new_price: newPrice,
-        type: editingPriceType,
-        changed_at: new Date().toISOString()
-      });
-    } catch (error) {
-      console.error('Error updating price:', error);
-      fetchProducts();
+      console.error('Error fetching price history:', error);
     }
   };
 
@@ -417,6 +230,248 @@ export default function Dashboard({ session }: { session?: any }) {
       console.error('Error fetching sales:', error);
     }
   };
+
+  const fetchRefillRequests = async () => {
+    try {
+      const companyId = user?.user_metadata?.company_id || 'default';
+      const { data, error } = await supabase
+        .from('refill_requests')
+        .select('*')
+        .eq('company_id', companyId)
+        .order('created_at', { ascending: false });
+        
+      if (error) throw error;
+      setRefillRequests(data || []);
+    } catch (error) {
+      console.error('Error fetching refill requests:', error);
+    }
+  };
+  // --- End Data Fetchers ---
+
+  // --- Action Handlers ---
+  const handleSettleDebt = async () => {
+    if (!settleDebtCustomer) return;
+    const amount = parseFloat(settleAmount);
+    
+    // Validation
+    if (isNaN(amount) || amount <= 0) {
+      alert('يرجى إدخال مبلغ صحيح');
+      return;
+    }
+    
+    if (amount > settleDebtCustomer.total_debt) {
+      alert('المبلغ المدفوع يتجاوز إجمالي الدين');
+      return;
+    }
+    
+    let remainingToSettle = amount;
+    const customerSales = [...settleDebtCustomer.sales].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+    
+    try {
+      for (const sale of customerSales) {
+        if (remainingToSettle <= 0) break;
+        
+        const amountToPayForSale = Math.min(remainingToSettle, sale.remaining_amount);
+        const newRemaining = sale.remaining_amount - amountToPayForSale;
+        const newPaid = sale.paid_amount + amountToPayForSale;
+        
+        await supabase
+          .from('sales')
+          .update({
+            paid_amount: newPaid,
+            remaining_amount: newRemaining,
+            status: newRemaining === 0 ? 'completed' : 'debt'
+          })
+          .eq('id', sale.id);
+        
+        remainingToSettle -= amountToPayForSale;
+      }
+      
+      // Success: Clear state and close modal
+      setSettleDebtCustomer(null);
+      setSettleAmount('');
+      fetchSales();
+    } catch (e) {
+      console.error('Error settling debt:', e);
+      alert('حدث خطأ أثناء تسديد الدين');
+    }
+  };
+
+  const updateStock = async (productId: string, currentQty: number, delta: number, context: 'warehouse' | 'car') => {
+    const newQty = Math.max(0, currentQty + delta);
+    
+    // Optimistic Update
+    setProducts(prev => prev.map(p => {
+      if (p.id === productId) {
+        return {
+          ...p,
+          [context === 'warehouse' ? 'warehouse_qty' : 'car_qty']: newQty
+        };
+      }
+      return p;
+    }));
+
+    if (user?.uid === 'demo-user-id' || user?.id === 'demo-user-id') return;
+
+    try {
+      await supabase
+        .from('products')
+        .update({ [context === 'warehouse' ? 'warehouse_qty' : 'car_qty']: newQty })
+        .eq('id', productId);
+    } catch (error) {
+      console.error('Error updating stock:', error);
+      fetchProducts();
+    }
+  };
+
+  const handleSavePrice = async (productId: string) => {
+    const newPrice = parseFloat(editingPriceValue);
+    if (isNaN(newPrice) || newPrice < 0) {
+      setEditingPriceId(null);
+      return;
+    }
+
+    const product = products.find(p => p.id === productId);
+
+    // Optimistic Update
+    setProducts(prev => prev.map(p => {
+      if (p.id === productId) {
+        return { ...p, [editingPriceType === 'buy' ? 'buy_price' : 'sell_price']: newPrice };
+      }
+      return p;
+    }));
+
+    setEditingPriceId(null);
+
+    if (user?.uid === 'demo-user-id' || user?.id === 'demo-user-id') return;
+    
+    try {
+      await supabase
+        .from('products')
+        .update({ [editingPriceType === 'buy' ? 'buy_price' : 'sell_price']: newPrice })
+        .eq('id', productId);
+
+      await supabase.from('price_history').insert({
+        product_id: productId,
+        company_id: product?.company_id || 'default',
+        old_price: (editingPriceType === 'buy' ? product?.buy_price : product?.sell_price) || 0,
+        new_price: newPrice,
+        type: editingPriceType,
+        changed_at: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error('Error updating price:', error);
+      fetchProducts();
+    }
+  };
+
+  const handleLogout = async () => {
+    localStorage.removeItem('seller_session');
+    await supabase.auth.signOut();
+  };
+
+  const handleDeleteProduct = async (id: string) => {
+    try {
+      const { error } = await supabase.from('products').delete().eq('id', id);
+      if (error) throw error;
+      fetchProducts();
+      setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
+    } catch (error) {
+      console.error('Error deleting product:', error);
+      alert('حدث خطأ أثناء حذف الصنف');
+    }
+  };
+
+  const handleDeleteSeller = async (id: string) => {
+    try {
+      const { error } = await supabase.from('users').delete().eq('id', id);
+      if (error) throw error;
+      fetchSellers();
+      setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
+    } catch (error) {
+      console.error('Error deleting seller:', error);
+      alert('حدث خطأ أثناء حذف المندوب');
+    }
+  };
+
+  const handleDeleteSale = async (id: string) => {
+    try {
+      const { error } = await supabase.from('sales').delete().eq('id', id);
+      if (error) throw error;
+      fetchSales();
+      setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
+    } catch (error) {
+      console.error('Error deleting sale:', error);
+      alert('حدث خطأ أثناء حذف العملية');
+    }
+  };
+  // --- End Action Handlers ---
+
+  const handleProductImport = async (importedProducts: any[]) => {
+    setLoading(true);
+    const companyId = user?.user_metadata?.company_id;
+    if (!companyId) {
+      alert('خطأ: لم يتم العثور على معرف الشركة.');
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const productsToInsert = importedProducts.map(product => ({
+        ...product,
+        company_id: companyId,
+        created_at: new Date().toISOString(),
+      }));
+      
+      await supabase.from('products').insert(productsToInsert);
+      
+      alert('تم استيراد الأصناف بنجاح!');
+      fetchProducts();
+    } catch (error) {
+      console.error('Error importing products:', error);
+      alert('حدث خطأ أثناء استيراد الأصناف.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const isSeller = session?.isSeller || user?.user_metadata?.role === 'seller';
+
+
+  useEffect(() => {
+    fetchUser();
+    fetchProducts();
+    fetchShifts();
+    fetchSellers();
+    fetchSales();
+    fetchRefillRequests();
+
+    // Subscribe to real-time updates for products
+    const companyId = user?.user_metadata?.company_id || 'default';
+    
+    const productsSubscription = supabase
+      .channel('products_changes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products', filter: `company_id=eq.${companyId}` }, () => {
+        fetchProducts();
+      })
+      .subscribe();
+
+    const requestsSubscription = supabase
+      .channel('requests_changes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'refill_requests', filter: `company_id=eq.${companyId}` }, () => {
+        fetchRefillRequests();
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(productsSubscription);
+      supabase.removeChannel(requestsSubscription);
+    };
+  }, []);
+
+
+
+
 
   const generateShiftPDF = async (shift: Shift) => {
     const doc = new jsPDF();
@@ -498,46 +553,6 @@ export default function Dashboard({ session }: { session?: any }) {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleLogout = async () => {
-    localStorage.removeItem('seller_session');
-    await supabase.auth.signOut();
-  };
-
-  const handleDeleteProduct = async (id: string) => {
-    try {
-      const { error } = await supabase.from('products').delete().eq('id', id);
-      if (error) throw error;
-      fetchProducts();
-      setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
-    } catch (error) {
-      console.error('Error deleting product:', error);
-      alert('حدث خطأ أثناء حذف الصنف');
-    }
-  };
-
-  const handleDeleteSeller = async (id: string) => {
-    try {
-      const { error } = await supabase.from('users').delete().eq('id', id);
-      if (error) throw error;
-      fetchSellers();
-      setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
-    } catch (error) {
-      console.error('Error deleting seller:', error);
-      alert('حدث خطأ أثناء حذف المندوب');
-    }
-  };
-
-  const handleDeleteSale = async (id: string) => {
-    try {
-      const { error } = await supabase.from('sales').delete().eq('id', id);
-      if (error) throw error;
-      fetchSales();
-      setShowDeleteConfirm({ ...showDeleteConfirm, isOpen: false });
-    } catch (error) {
-      console.error('Error deleting sale:', error);
-      alert('حدث خطأ أثناء حذف العملية');
-    }
-  };
 
   const totalSalesAmount = React.useMemo(() => {
     return sales.reduce((acc, sale) => acc + sale.total_amount, 0);
@@ -872,56 +887,77 @@ export default function Dashboard({ session }: { session?: any }) {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {sellers.map((seller) => (
-                    <div key={seller.id} className="glass-card p-6 flex flex-col gap-4 relative group hover:border-brand-500/30 transition-all">
-                      <div className="flex justify-between items-start">
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-full bg-brand-500/20 flex items-center justify-center text-brand-500 font-bold text-xl">
-                            {seller.name.charAt(0)}
+                  {sellers.map((seller) => {
+                    const partialInvoicesCount = sales.filter(s => s.seller_id === seller.id && s.status === 'partial').length;
+                    
+                    return (
+                      <div key={seller.id} className="glass-card p-6 flex flex-col gap-4 relative group hover:border-brand-500/30 transition-all">
+                        <div className="flex justify-between items-start">
+                          <div className="flex items-center gap-3">
+                            <div className="w-12 h-12 rounded-full bg-brand-500/20 flex items-center justify-center text-brand-500 font-bold text-xl">
+                              {seller.name.charAt(0)}
+                            </div>
+                            <div className="text-right">
+                              <h3 className="font-bold text-white">{seller.name}</h3>
+                              <p className="text-xs text-gray-500">تاريخ الإضافة: {new Date(seller.created_at).toLocaleDateString('ar-EG')}</p>
+                            </div>
                           </div>
-                          <div className="text-right">
-                            <h3 className="font-bold text-white">{seller.name}</h3>
-                            <p className="text-xs text-gray-500">تاريخ الإضافة: {new Date(seller.created_at).toLocaleDateString('ar-EG')}</p>
+                          <div className="flex gap-2">
+                            <button 
+                              onClick={() => generateToken(seller.id)}
+                              className="p-2.5 text-brand-500 hover:bg-brand-500/10 rounded-xl transition-all border border-brand-500/20"
+                              title="توليد كود دخول سحري"
+                            >
+                              <QrCode className="w-5 h-5" />
+                            </button>
+                            <button 
+                              onClick={() => setShowDeleteConfirm({
+                                isOpen: true,
+                                type: 'seller',
+                                id: seller.id,
+                                name: seller.name
+                              })}
+                              className="p-2.5 text-gray-500 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all border border-white/5"
+                            >
+                              <Trash2 className="w-5 h-5" />
+                            </button>
                           </div>
                         </div>
-                        <div className="flex gap-2">
-                          <button 
-                            onClick={() => generateToken(seller.id)}
-                            className="p-2.5 text-brand-500 hover:bg-brand-500/10 rounded-xl transition-all border border-brand-500/20"
-                            title="توليد كود دخول سحري"
-                          >
-                            <QrCode className="w-5 h-5" />
-                          </button>
-                          <button 
-                            onClick={() => setShowDeleteConfirm({
-                              isOpen: true,
-                              type: 'seller',
-                              id: seller.id,
-                              name: seller.name
-                            })}
-                            className="p-2.5 text-gray-500 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all border border-white/5"
-                          >
-                            <Trash2 className="w-5 h-5" />
-                          </button>
-                        </div>
-                      </div>
 
-                      <div className="flex items-center justify-between text-xs text-gray-400 border-t border-white/5 pt-4">
-                        <div className="flex items-center gap-1.5">
-                          <Smartphone className="w-3.5 h-3.5" />
-                          <span>دخول بدون كلمة سر</span>
+                        <div className="grid grid-cols-2 gap-4 py-2">
+                          <div className="p-3 bg-white/5 rounded-xl border border-white/5">
+                            <p className="text-[10px] text-gray-500 uppercase mb-1">فواتير آجلة</p>
+                            <p className={cn(
+                              "text-lg font-bold",
+                              partialInvoicesCount > 0 ? "text-rose-500" : "text-white"
+                            )}>
+                              {partialInvoicesCount}
+                            </p>
+                          </div>
+                          <div className="p-3 bg-white/5 rounded-xl border border-white/5 text-center">
+                            <p className="text-[10px] text-gray-500 uppercase mb-1">الحالة</p>
+                            <div className="flex items-center justify-center gap-1.5">
+                              {seller.token_expires_at && new Date(seller.token_expires_at) > new Date() ? (
+                                <span className="text-emerald-500 text-xs font-medium flex items-center gap-1">
+                                  <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                  نشط
+                                </span>
+                              ) : (
+                                <span className="text-gray-500 text-xs">خامل</span>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        {seller.token_expires_at && new Date(seller.token_expires_at) > new Date() ? (
-                          <span className="text-emerald-500 font-medium flex items-center gap-1.5">
-                            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            كود نشط
-                          </span>
-                        ) : (
-                          <span className="text-gray-500">لا يوجد كود نشط</span>
-                        )}
+
+                        <div className="flex items-center justify-between text-xs text-gray-400 border-t border-white/5 pt-4">
+                          <div className="flex items-center gap-1.5">
+                            <Smartphone className="w-3.5 h-3.5" />
+                            <span>دخول بدون كلمة سر</span>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
 
                   {sellers.length === 0 && (
                     <div className="col-span-full py-12 text-center glass-card">
@@ -1021,11 +1057,11 @@ export default function Dashboard({ session }: { session?: any }) {
                               <td className="px-6 py-4 font-bold text-brand-500">{sale.total_amount.toLocaleString()} ج.م</td>
                               <td className="px-6 py-4">
                                 {sale.remaining_amount > 0 ? (
-                                  <span className="px-3 py-1 bg-amber-500/10 text-amber-500 rounded-full text-xs font-bold">
-                                    آجل ({sale.remaining_amount} ج.م)
+                                  <span className="px-3 py-1 bg-rose-500/10 text-rose-500 rounded-full text-xs font-bold border border-rose-500/20">
+                                    آجل ({sale.remaining_amount.toLocaleString()} ج.م)
                                   </span>
                                 ) : (
-                                  <span className="px-3 py-1 bg-emerald-500/10 text-emerald-500 rounded-full text-xs font-bold">
+                                  <span className="px-3 py-1 bg-emerald-500/10 text-emerald-500 rounded-full text-xs font-bold border border-emerald-500/20">
                                     مكتملة
                                   </span>
                                 )}
@@ -1251,7 +1287,15 @@ export default function Dashboard({ session }: { session?: any }) {
                           sortedProducts.map((product) => (
                             <tr key={product.id} className="hover:bg-white/5 transition-colors">
                               <td className="px-6 py-4">
-                                <div className="font-medium">{product.name}</div>
+                                <div 
+                                  className="font-medium cursor-pointer hover:text-brand-500 transition-colors"
+                                  onClick={() => {
+                                    setSelectedProductDetails(product);
+                                    fetchPriceHistory(product.id);
+                                  }}
+                                >
+                                  {product.name}
+                                </div>
                                 <div className="text-xs text-gray-500">باركود: {product.barcode || 'غير متوفر'}</div>
                               </td>
                               <td className="px-6 py-4">
@@ -1366,7 +1410,7 @@ export default function Dashboard({ session }: { session?: any }) {
                                       </button>
                                       <button 
                                         onClick={() => {
-                                          setShowPriceHistoryProduct(product);
+                                          setSelectedProductDetails(product);
                                           fetchPriceHistory(product.id);
                                         }}
                                         className="p-1.5 hover:bg-white/10 text-gray-400 hover:text-white rounded-md transition-colors"
@@ -1445,22 +1489,69 @@ export default function Dashboard({ session }: { session?: any }) {
         </div>
       )}
 
-      {/* Price History Modal */}
-      {showPriceHistoryProduct && (
+      {/* Product Details & Price History Modal */}
+      {selectedProductDetails && (
         <div 
           className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setShowPriceHistoryProduct(null);
+            if (e.target === e.currentTarget) setSelectedProductDetails(null);
           }}
         >
-          <div className="w-full max-w-2xl glass-card p-8 relative">
+          <div className="w-full max-w-3xl glass-card p-8 relative max-h-[90vh] overflow-y-auto">
             <button 
-              onClick={() => setShowPriceHistoryProduct(null)}
+              onClick={() => setSelectedProductDetails(null)}
               className="absolute top-4 left-4 p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
-            <h3 className="text-xl font-bold text-center mb-6">سجل تغيير الأسعار: {showPriceHistoryProduct.name}</h3>
+            
+            <div className="flex flex-col md:flex-row justify-between items-start gap-6 mb-8">
+              <div>
+                <h3 className="text-2xl font-bold text-white mb-2">{selectedProductDetails.name}</h3>
+                <div className="flex flex-wrap gap-3">
+                  <span className="px-3 py-1 bg-brand-500/10 text-brand-500 rounded-full text-xs font-bold">
+                    {selectedProductDetails.category}
+                  </span>
+                  <span className="px-3 py-1 bg-white/5 text-gray-400 rounded-full text-xs">
+                    باركود: {selectedProductDetails.barcode || 'غير متوفر'}
+                  </span>
+                  <span className="px-3 py-1 bg-white/5 text-gray-400 rounded-full text-xs">
+                    الوحدة: {selectedProductDetails.unit}
+                  </span>
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4 w-full md:w-auto">
+                <div className="bg-white/5 p-4 rounded-2xl border border-white/10">
+                  <p className="text-xs text-gray-500 mb-1">رصيد المخزن</p>
+                  <p className="text-xl font-bold text-white">{selectedProductDetails.warehouse_qty} {selectedProductDetails.unit}</p>
+                </div>
+                <div className="bg-white/5 p-4 rounded-2xl border border-white/10">
+                  <p className="text-xs text-gray-500 mb-1">رصيد العربية</p>
+                  <p className="text-xl font-bold text-brand-500">{selectedProductDetails.car_qty} {selectedProductDetails.unit}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+              <div className="bg-emerald-500/10 p-4 rounded-2xl border border-emerald-500/20">
+                <p className="text-xs text-emerald-500/70 mb-1">سعر الشراء</p>
+                <p className="text-xl font-bold text-emerald-500">{selectedProductDetails.buy_price.toLocaleString()} ج.م</p>
+              </div>
+              <div className="bg-brand-500/10 p-4 rounded-2xl border border-brand-500/20">
+                <p className="text-xs text-brand-500/70 mb-1">سعر البيع</p>
+                <p className="text-xl font-bold text-brand-500">{selectedProductDetails.sell_price.toLocaleString()} ج.م</p>
+              </div>
+              <div className="bg-purple-500/10 p-4 rounded-2xl border border-purple-500/20">
+                <p className="text-xs text-purple-500/70 mb-1">سعر الجملة</p>
+                <p className="text-xl font-bold text-purple-500">{selectedProductDetails.wholesale_price?.toLocaleString() || '---'} ج.م</p>
+              </div>
+            </div>
+
+            <h4 className="text-lg font-bold mb-4 flex items-center gap-2">
+              <History className="w-5 h-5 text-brand-500" />
+              سجل تغيير الأسعار
+            </h4>
             
             <div className="overflow-hidden rounded-xl border border-white/10">
               <table className="w-full text-right">
@@ -1592,13 +1683,21 @@ export default function Dashboard({ session }: { session?: any }) {
               <button
                 onClick={() => {
                   const amount = parseInt(stockAmount);
-                  if (amount > 0 && amount <= (loadCarProduct.warehouse_qty || 0)) {
-                    updateStock(loadCarProduct.id, loadCarProduct.warehouse_qty || 0, -amount, 'warehouse');
-                    updateStock(loadCarProduct.id, loadCarProduct.car_qty || 0, amount, 'car');
-                    setLoadCarProduct(null);
-                  } else {
-                    alert('الكمية غير صحيحة أو تتجاوز الرصيد المتاح');
+                  if (isNaN(amount) || amount <= 0) {
+                    alert('يرجى إدخال كمية صحيحة');
+                    return;
                   }
+                  if (amount > (loadCarProduct.warehouse_qty || 0)) {
+                    alert('الكمية تتجاوز الرصيد المتاح في المخزن');
+                    return;
+                  }
+                  
+                  updateStock(loadCarProduct.id, loadCarProduct.warehouse_qty || 0, -amount, 'warehouse');
+                  updateStock(loadCarProduct.id, loadCarProduct.car_qty || 0, amount, 'car');
+                  
+                  // Success: Clear state and close modal
+                  setStockAmount('');
+                  setLoadCarProduct(null);
                 }}
                 className="w-full py-3 rounded-xl font-medium bg-brand-500 hover:bg-brand-600 text-white transition-colors"
               >
@@ -1643,10 +1742,16 @@ export default function Dashboard({ session }: { session?: any }) {
               <button
                 onClick={() => {
                   const amount = parseInt(stockAmount);
-                  if (amount > 0) {
-                    updateStock(addStockProduct.id, addStockProduct.warehouse_qty || 0, amount, 'warehouse');
-                    setAddStockProduct(null);
+                  if (isNaN(amount) || amount <= 0) {
+                    alert('يرجى إدخال كمية صحيحة');
+                    return;
                   }
+                  
+                  updateStock(addStockProduct.id, addStockProduct.warehouse_qty || 0, amount, 'warehouse');
+                  
+                  // Success: Clear state and close modal
+                  setStockAmount('');
+                  setAddStockProduct(null);
                 }}
                 className="w-full py-3 rounded-xl font-medium bg-brand-500 hover:bg-brand-600 text-white transition-colors"
               >
@@ -1694,7 +1799,36 @@ export default function Dashboard({ session }: { session?: any }) {
               };
               
               try {
-                await supabase.from('products').insert(newProduct);
+                const { data: insertedProduct, error: insertError } = await supabase
+                  .from('products')
+                  .insert(newProduct)
+                  .select()
+                  .single();
+
+                if (insertError) throw insertError;
+
+                if (insertedProduct) {
+                  // Record initial prices in history
+                  await supabase.from('price_history').insert([
+                    {
+                      product_id: insertedProduct.id,
+                      company_id: insertedProduct.company_id,
+                      old_price: 0,
+                      new_price: insertedProduct.buy_price,
+                      type: 'buy',
+                      changed_at: new Date().toISOString()
+                    },
+                    {
+                      product_id: insertedProduct.id,
+                      company_id: insertedProduct.company_id,
+                      old_price: 0,
+                      new_price: insertedProduct.sell_price,
+                      type: 'sell',
+                      changed_at: new Date().toISOString()
+                    }
+                  ]);
+                }
+
                 setShowAddProductModal(false);
                 fetchProducts();
               } catch (error) {
